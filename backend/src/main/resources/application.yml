@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT:8081}
   error:
     include-message: never
     include-stacktrace: never
@@ -7,8 +7,12 @@ server:
 spring:
   application:
     name: datn-backend
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:backend/.env[.properties]
   datasource:
-    url: ${DB_URL:jdbc:mysql://localhost:3306/datn?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh}
+    url: ${DB_URL:jdbc:mysql://localhost:3306/datn1?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh}
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -39,7 +43,7 @@ app:
     issuer: ${JWT_ISSUER:datn-local}
     expiration: ${JWT_EXPIRATION_SECONDS:1800}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
   storage:
     location: ${UPLOAD_DIRECTORY:./uploads}
   bootstrap-admin:

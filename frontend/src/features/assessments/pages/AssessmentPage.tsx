@@ -126,7 +126,7 @@ export default function AssessmentPage({ token }: Props) {
       </div>
 
       {error && <p className="error state-message" role="alert">{error}</p>}
-      {success && <p className="notice" style={{ color: '#18794e', background: '#e7f6ee' }}>{success}</p>}
+      {success && <p className="notice success-notice">{success}</p>}
 
       {activeAssign && (
         <form className="department-form" onSubmit={handleSubmit}>

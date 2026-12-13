@@ -1,11 +1,16 @@
 package vn.edu.ute.datn.config;
 
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.List;
 import java.time.Instant;
 import java.util.Map;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,10 +42,23 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+
     @Bean
-    SecretKey jwtSecretKey(@Value("${app.jwt.secret}") String secret) {
-        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
-        if (bytes.length < 32) throw new IllegalStateException("APP JWT secret must contain at least 32 UTF-8 bytes");
+    SecretKey jwtSecretKey(@Value("${app.jwt.secret:}") String secret, Environment environment) {
+        if (secret == null || secret.isBlank()) {
+            if (environment.acceptsProfiles(Profiles.of("prod"))) {
+                throw new IllegalStateException("APP JWT secret must contain at least 32 UTF-8 bytes in production");
+            }
+            byte[] randomKey = new byte[32];
+            new SecureRandom().nextBytes(randomKey);
+            log.warn("JWT_SECRET chua duoc cau hinh -> Da tu dong sinh khoa HmacSHA256 32-byte tam thoi cho moi truong local dev.");
+            return new SecretKeySpec(randomKey, "HmacSHA256");
+        }
+        byte[] bytes = secret.trim().getBytes(StandardCharsets.UTF_8);
+        if (bytes.length < 32) {
+            throw new IllegalStateException("APP JWT secret must contain at least 32 UTF-8 bytes (current length: " + bytes.length + ")");
+        }
         return new SecretKeySpec(bytes, "HmacSHA256");
     }
 
@@ -70,7 +88,9 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/v1/auth/login", "/actuator/health").permitAll()
+                        .requestMatchers("/api/v1/auth/login", "/actuator/health",
+                                "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors
@@ -94,7 +114,7 @@ public class SecurityConfig {
     @Bean
     CorsConfigurationSource corsConfigurationSource(@Value("${app.cors.allowed-origins}") String origins) {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of(origins.split(",")));
+        configuration.setAllowedOrigins(java.util.Arrays.stream(origins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

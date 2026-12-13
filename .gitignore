@@ -1,0 +1,17 @@
+**/node_modules/
+**/.npm-cache/
+**/.m2-cache/
+/.tools/
+**/dist/
+**/build/
+**/target/
+**/.vite/
+**/.idea/
+**/.vscode/
+*.iml
+*.log
+**/.env
+**/.env.*
+!**/.env.example
+backend/uploads/**
+!backend/uploads/.gitkeep

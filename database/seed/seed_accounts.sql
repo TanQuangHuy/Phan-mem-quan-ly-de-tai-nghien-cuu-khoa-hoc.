@@ -15,6 +15,8 @@ VALUES
   ('gv_minhanh', '$2a$12$/DdrLmmpOZgbxVN8HM0uzOp0BhDSPz658BcT.Z74Wnt2KnNzw6mWy', 'TS. Nguyễn Minh Anh', 'minhanh@ute.udn.vn', '0905100006', 'CNTT', 'Tiến sĩ', 'Giảng viên chính', 'Khoa CNTT – Trường ĐHSPKT', 'Trí tuệ nhân tạo', 0, 'ACTIVE'),
   ('hd_quochung', '$2a$12$/DdrLmmpOZgbxVN8HM0uzOp0BhDSPz658BcT.Z74Wnt2KnNzw6mWy', 'PGS.TS. Trần Quốc Hưng', 'quochung@ute.udn.vn', '0905100007', 'CK', 'Tiến sĩ', 'Phó Giáo sư', 'Khoa Cơ khí – Trường ĐHSPKT', 'Cơ điện tử', 0, 'ACTIVE'),
   ('hd_ngoaitruong', '$2a$12$/DdrLmmpOZgbxVN8HM0uzOp0BhDSPz658BcT.Z74Wnt2KnNzw6mWy', 'PGS.TS. Lê Hoàng Nam', 'namlh@dut.udn.vn', '0905100008', NULL, 'Tiến sĩ', 'Phó Giáo sư', 'Trường ĐH Bách khoa – ĐHĐN', 'Khoa học dữ liệu', 1, 'ACTIVE'),
+  ('hd_thanhson', '$2a$12$/DdrLmmpOZgbxVN8HM0uzOp0BhDSPz658BcT.Z74Wnt2KnNzw6mWy', 'TS. Phạm Thanh Sơn', 'thanhson@ute.udn.vn', '0905100010', 'DIEN', 'Tiến sĩ', 'Giảng viên chính', 'Khoa Điện – Trường ĐHSPKT', 'Tự động hóa', 0, 'ACTIVE'),
+  ('hd_thuylinh', '$2a$12$/DdrLmmpOZgbxVN8HM0uzOp0BhDSPz658BcT.Z74Wnt2KnNzw6mWy', 'TS. Đặng Thùy Linh', 'thuylinh@ute.udn.vn', '0905100011', 'DTVT', 'Tiến sĩ', 'Giảng viên chính', 'Khoa Điện tử – Viễn thông – Trường ĐHSPKT', 'Hệ thống nhúng & IoT', 0, 'ACTIVE'),
   ('sv_khang', '$2a$12$/DdrLmmpOZgbxVN8HM0uzOp0BhDSPz658BcT.Z74Wnt2KnNzw6mWy', 'SV. Võ Hoàng Khang', 'khangvh.sv@ute.udn.vn', '0905100009', 'CNTT', 'Sinh viên', NULL, 'Khoa CNTT – Trường ĐHSPKT', 'Công nghệ thông tin', 0, 'ACTIVE');
 
 INSERT IGNORE INTO `nguoi_dung_vai_tro` (`id_nguoi_dung`, `ma_vai_tro`)
@@ -46,6 +48,16 @@ SELECT `id_nguoi_dung`, 'GIANG_VIEN' FROM `nguoi_dung` WHERE `ten_dang_nhap` = '
 
 INSERT IGNORE INTO `nguoi_dung_vai_tro` (`id_nguoi_dung`, `ma_vai_tro`)
 SELECT `id_nguoi_dung`, 'HOI_DONG' FROM `nguoi_dung` WHERE `ten_dang_nhap` = 'hd_ngoaitruong';
+
+INSERT IGNORE INTO `nguoi_dung_vai_tro` (`id_nguoi_dung`, `ma_vai_tro`)
+SELECT `id_nguoi_dung`, 'HOI_DONG' FROM `nguoi_dung` WHERE `ten_dang_nhap` = 'hd_thanhson';
+INSERT IGNORE INTO `nguoi_dung_vai_tro` (`id_nguoi_dung`, `ma_vai_tro`)
+SELECT `id_nguoi_dung`, 'GIANG_VIEN' FROM `nguoi_dung` WHERE `ten_dang_nhap` = 'hd_thanhson';
+
+INSERT IGNORE INTO `nguoi_dung_vai_tro` (`id_nguoi_dung`, `ma_vai_tro`)
+SELECT `id_nguoi_dung`, 'HOI_DONG' FROM `nguoi_dung` WHERE `ten_dang_nhap` = 'hd_thuylinh';
+INSERT IGNORE INTO `nguoi_dung_vai_tro` (`id_nguoi_dung`, `ma_vai_tro`)
+SELECT `id_nguoi_dung`, 'GIANG_VIEN' FROM `nguoi_dung` WHERE `ten_dang_nhap` = 'hd_thuylinh';
 
 INSERT IGNORE INTO `nguoi_dung_vai_tro` (`id_nguoi_dung`, `ma_vai_tro`)
 SELECT `id_nguoi_dung`, 'SINH_VIEN' FROM `nguoi_dung` WHERE `ten_dang_nhap` = 'sv_khang';

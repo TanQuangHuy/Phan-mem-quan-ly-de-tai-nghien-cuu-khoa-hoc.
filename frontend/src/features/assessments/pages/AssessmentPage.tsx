@@ -6,6 +6,7 @@ import { getMyEvaluatorAssignments, submitAssessment } from '../api'
 import type { AssessmentFormType, EvaluatorAssignment } from '../types'
 import type { EvaluationResult } from '../../councils/types'
 import { COUNCIL_POSITION_LABELS, COUNCIL_TYPE_LABELS, GRADE_LABELS } from '../../../utils/labels'
+import { openOfficialFormPrint } from '../../../utils/officialFormPrinter'
 
 type Props = { token: string }
 
@@ -63,7 +64,7 @@ export default function AssessmentPage({ token }: Props) {
       const init: Record<string, { diem?: number; dat?: boolean; nhan_xet?: string }> = {}
       for (const c of formMeta?.criteria ?? []) {
         if (c.dat_khong_dat) init[c.ma] = { dat: true, nhan_xet: '' }
-        else if (c.max != null) init[c.ma] = { diem: c.min ?? Math.round(c.max * 0.8), nhan_xet: '' }
+        else if (c.max != null) init[c.ma] = { diem: Math.max(c.min ?? 0, Math.round(c.max * 0.8)), nhan_xet: '' }
         else init[c.ma] = { nhan_xet: '' }
       }
       setDetails(init)
@@ -72,19 +73,66 @@ export default function AssessmentPage({ token }: Props) {
     }
   }
 
-  const criteria: FormCriterionItem[] = catalog.find((f) => f.code === activeForm)?.criteria ?? []
+  const activeFormMeta = catalog.find((f) => f.code === activeForm)
+  const criteria: FormCriterionItem[] = activeFormMeta?.criteria ?? []
   const isScored = activeForm === 'BM06' || activeForm === 'BM14'
   const computedTotal = isScored
     ? criteria.reduce((sum, c) => sum + Number(details[c.ma]?.diem ?? 0), 0)
     : null
 
+  const belowMinCriteria =
+    activeForm === 'BM06'
+      ? criteria.filter((c) => c.min != null && Number(details[c.ma]?.diem ?? 0) < c.min)
+      : []
+
   function autoGrade(total: number): EvaluationResult {
-    if (activeForm === 'BM06') return total >= 55 ? 'DAT' : 'KHONG_DAT'
+    if (activeForm === 'BM06') {
+      return total >= 55 && belowMinCriteria.length === 0 ? 'DAT' : 'KHONG_DAT'
+    }
     if (total >= 95) return 'EXCELLENT'
     if (total >= 85) return 'GOOD'
     if (total >= 70) return 'FAIR'
     if (total >= 50) return 'AVERAGE'
     return 'KHONG_DAT'
+  }
+
+  function handlePrintBallot() {
+    if (!activeAssign) return
+    const finalResult = isScored && computedTotal != null ? autoGrade(computedTotal) : resultStatus
+    openOfficialFormPrint({
+      formCode: activeForm,
+      fullCode: activeFormMeta?.fullCode,
+      formTitle: activeFormMeta?.name ?? `PHIẾU ĐÁNH GIÁ HỘI ĐỒNG (${activeForm})`,
+      content: {
+        ma_hoi_dong: activeAssign.councilCode,
+        vi_tri_hoi_dong: COUNCIL_POSITION_LABELS[activeAssign.position],
+        ma_so_de_tai: activeAssign.projectCode,
+        ten_de_tai: activeAssign.projectTitle,
+        ...(computedTotal != null ? { diem_tong_cong: `${computedTotal} / 100 điểm` } : {}),
+        ...(activeForm !== 'BM15' && activeForm !== 'BM18'
+          ? { ket_luan_xep_loai: GRADE_LABELS[finalResult] ?? finalResult }
+          : {}),
+        ...(note ? { nhan_xet_tong_hop: note } : {}),
+      },
+      extraRows: criteria.map((c) => {
+        const row = details[c.ma] ?? {}
+        let valText = '—'
+        if (c.dat_khong_dat) {
+          valText = row.dat === false ? 'Không đạt' : 'Đạt'
+        } else if (c.max != null) {
+          valText = `${row.diem ?? 0} / ${c.max}${c.min != null ? ` (sàn ${c.min})` : ''}`
+        } else {
+          valText = row.nhan_xet || '—'
+        }
+        return {
+          code: c.ma,
+          title: `${c.nhom ? `${c.nhom} — ` : ''}${c.ten}`,
+          value: valText,
+          note: c.max != null || c.dat_khong_dat ? row.nhan_xet : '',
+        }
+      }),
+      signatures: ['THÀNH VIÊN HỘI ĐỒNG / NGƯỜI ĐÁNH GIÁ'],
+    })
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -120,7 +168,7 @@ export default function AssessmentPage({ token }: Props) {
         <div>
           <p className="eyebrow">ĐÁNH GIÁ CHUYÊN MÔN · BM04, BM06, BM14, BM15, BM18</p>
           <h2>Phiếu chấm Hội đồng của tôi</h2>
-          <p className="muted">Chấm điểm và nhận xét các đề tài thuộc hội đồng được phân công theo bộ tiêu chí chuẩn.</p>
+          <p className="muted">Chấm điểm và nhận xét các đề tài thuộc hội đồng được phân công theo bộ tiêu chí chuẩn QT.01-KHCN.</p>
         </div>
         <span className="count">{assignments.length} đề tài phân công</span>
       </div>
@@ -132,7 +180,7 @@ export default function AssessmentPage({ token }: Props) {
         <form className="department-form" onSubmit={handleSubmit}>
           <div className="form-title">
             <strong>
-              Phiếu {activeForm} · {activeAssign.projectCode} ({activeAssign.projectTitle})
+              Phiếu {activeForm} ({activeFormMeta?.fullCode ?? activeForm}) · {activeAssign.projectCode} ({activeAssign.projectTitle})
             </strong>
             <button type="button" className="form-close" onClick={() => setActiveAssign(null)}>×</button>
           </div>
@@ -140,19 +188,34 @@ export default function AssessmentPage({ token }: Props) {
             Hội đồng: <b>{activeAssign.councilCode}</b> · Vị trí: <b>{COUNCIL_POSITION_LABELS[activeAssign.position]}</b>
           </p>
 
+          {activeForm === 'BM06' && (
+            <p className={`notice ${belowMinCriteria.length > 0 ? 'error' : ''}`} style={{ marginBottom: 12 }}>
+              <b>Quy định BM.06-QT.01-KHCN (Trang 21):</b> Phê duyệt khi tổng điểm <b>&ge; 55 điểm</b> và{' '}
+              <b>không có tiêu chí nào dưới mức điểm tối thiểu</b>.
+              {belowMinCriteria.length > 0 && (
+                <span>
+                  {' '}Hiện có <b>{belowMinCriteria.length} tiêu chí</b> dưới mức sàn tối thiểu (
+                  {belowMinCriteria.map((c) => `Mục ${c.ma} < ${c.min}`).join(', ')}) &rarr; Kết luận phiếu tự động xếp loại{' '}
+                  <b>Không đạt (Không phê duyệt)</b>.
+                </span>
+              )}
+            </p>
+          )}
+
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Mã</th>
                   <th>Nội dung tiêu chí đánh giá</th>
-                  <th style={{ width: 160 }}>{isScored ? 'Điểm chấm' : activeForm === 'BM04' ? 'Đạt / Không đạt' : 'Ý kiến nhận xét'}</th>
+                  <th style={{ width: 175 }}>{isScored ? 'Điểm chấm' : activeForm === 'BM04' ? 'Đạt / Không đạt' : 'Ý kiến nhận xét'}</th>
                   {(isScored || activeForm === 'BM04') && <th>Nhận xét chi tiết</th>}
                 </tr>
               </thead>
               <tbody>
                 {criteria.map((c) => {
                   const row = details[c.ma] ?? {}
+                  const belowFloor = activeForm === 'BM06' && c.min != null && Number(row.diem ?? 0) < c.min
                   return (
                     <tr key={c.ma}>
                       <td className="code-cell">{c.ma}</td>
@@ -163,6 +226,11 @@ export default function AssessmentPage({ token }: Props) {
                           <small className="table-subline">
                             Thang điểm: {c.min != null ? `tối thiểu đạt ${c.min} — ` : '0 — '}tối đa {c.max} điểm
                           </small>
+                        )}
+                        {belowFloor && (
+                          <span className="type-chip danger-chip" style={{ marginTop: 4, display: 'inline-block' }}>
+                            Dưới điểm tối thiểu ({c.min} điểm)
+                          </span>
                         )}
                       </td>
                       <td>
@@ -223,11 +291,13 @@ export default function AssessmentPage({ token }: Props) {
 
           <div className="form-grid registration-form-grid" style={{ marginTop: 14 }}>
             {isScored && computedTotal != null && (
-              <label>
-                Tổng điểm tự động (/100)
+              <label style={{ gridColumn: 'span 2' }}>
+                Tổng điểm tự động (/100) & Kết luận theo quy định QT.01-KHCN
                 <input
                   readOnly
-                  value={`${computedTotal} điểm — ${GRADE_LABELS[autoGrade(computedTotal)]}`}
+                  value={`${computedTotal} điểm — ${GRADE_LABELS[autoGrade(computedTotal)]}${
+                    belowMinCriteria.length > 0 ? ' (Do có tiêu chí dưới điểm tối thiểu)' : ''
+                  }`}
                 />
               </label>
             )}
@@ -255,12 +325,15 @@ export default function AssessmentPage({ token }: Props) {
             </label>
           </div>
 
-          {!activeAssign.finalized && (
-            <div className="form-actions">
-              <button type="button" className="cancel-button" onClick={() => setActiveAssign(null)}>Đóng</button>
+          <div className="form-actions">
+            <button type="button" className="cancel-button" onClick={() => setActiveAssign(null)}>Đóng</button>
+            <button type="button" className="edit-button" onClick={handlePrintBallot}>
+              Xem / In phiếu chuẩn A4
+            </button>
+            {!activeAssign.finalized && (
               <button type="submit" disabled={saving}>{saving ? 'Đang gửi…' : `Gửi phiếu ${activeForm}`}</button>
-            </div>
-          )}
+            )}
+          </div>
         </form>
       )}
 

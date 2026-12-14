@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,6 +39,8 @@ import vn.edu.ute.datn.modules.council.entity.EvaluationResult;
 import vn.edu.ute.datn.modules.council.repository.CouncilMemberRepository;
 import vn.edu.ute.datn.modules.council.repository.CouncilProjectSummaryRepository;
 import vn.edu.ute.datn.modules.council.repository.CouncilRepository;
+import vn.edu.ute.datn.modules.document.entity.FormCatalogEntry;
+import vn.edu.ute.datn.modules.document.repository.FormCatalogRepository;
 import vn.edu.ute.datn.modules.project.entity.AcceptanceGrade;
 import vn.edu.ute.datn.modules.project.entity.ProjectStatus;
 import vn.edu.ute.datn.modules.project.entity.ResearchProject;
@@ -58,6 +61,7 @@ public class CouncilService {
     private final ResearchProjectRepository projects;
     private final UserAccountRepository users;
     private final SystemConfigurationRepository configurations;
+    private final FormCatalogRepository forms;
     private final ProjectAccessService access;
     private final JdbcTemplate jdbc;
     private final AuditService audit;
@@ -66,8 +70,8 @@ public class CouncilService {
     public CouncilService(CouncilRepository councils, CouncilMemberRepository members,
                           CouncilProjectSummaryRepository summaries, CouncilAssessmentRepository assessments,
                           ResearchProjectRepository projects, UserAccountRepository users,
-                          SystemConfigurationRepository configurations, ProjectAccessService access,
-                          JdbcTemplate jdbc, AuditService audit, JsonMapper objectMapper) {
+                          SystemConfigurationRepository configurations, FormCatalogRepository forms,
+                          ProjectAccessService access, JdbcTemplate jdbc, AuditService audit, JsonMapper objectMapper) {
         this.councils = councils;
         this.members = members;
         this.summaries = summaries;
@@ -75,6 +79,7 @@ public class CouncilService {
         this.projects = projects;
         this.users = users;
         this.configurations = configurations;
+        this.forms = forms;
         this.access = access;
         this.jdbc = jdbc;
         this.audit = audit;
@@ -128,6 +133,16 @@ public class CouncilService {
     @Transactional
     public CouncilResponse update(Long id, CouncilRequest request, Long actorId, String ip) {
         Council council = find(id);
+        if (request.councilType() == CouncilType.NGHIEM_THU
+                && council.getStatus() == CouncilStatus.DE_XUAT
+                && request.status() == CouncilStatus.DA_CO_QUYET_DINH) {
+            List<CouncilMember> allCouncilMembers = members.findByCouncilIdIn(List.of(id));
+            Map<Long, List<CouncilMember>> byProject = allCouncilMembers.stream()
+                    .collect(Collectors.groupingBy(CouncilMember::getProjectId));
+            for (List<CouncilMember> projectMembers : byProject.values()) {
+                validateAcceptanceCouncilComposition(projectMembers);
+            }
+        }
         council.update(clean(request.name()), request.councilType(), request.decisionId(),
                 request.departmentCode().trim(), clean(request.disciplineGroup()), request.status(),
                 request.meetingDate(), request.meetingTime(), clean(request.meetingLocation()), clean(request.note()));
@@ -166,6 +181,17 @@ public class CouncilService {
                 && members.existsByCouncilIdAndProjectIdAndPosition(councilId, project.getId(), request.position())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Vị trí " + request.position() + " đã được phân công cho đề tài này trong hội đồng");
+        }
+        if (council.getCouncilType() == CouncilType.NGHIEM_THU) {
+            List<CouncilMember> existingForProject = members.findByCouncilIdAndProjectId(councilId, project.getId());
+            if (existingForProject.size() >= 7) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Theo quy định BM.11/BM.13 (QT.01-KHCN), Hội đồng nghiệm thu tối đa 07 thành viên cho một đề tài");
+            }
+            if (request.position() == CouncilPosition.THU_KY && !isScienceOfficeSecretary(evaluator)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Theo quy định BM.11/BM.13 (QT.01-KHCN), Ủy viên Thư ký hội đồng nghiệm thu phải là cán bộ thuộc Phòng QLKH&HTQT");
+            }
         }
         members.saveAndFlush(new CouncilMember(councilId, evaluator.getId(), project.getId(), request.position()));
         audit.record(actorId, "PHAN_CONG_HOI_DONG", "thanh_vien_hoi_dong", councilId + ":" + project.getId(), ip,
@@ -215,6 +241,23 @@ public class CouncilService {
 
         TallyResult tally = computeTally(council.getCouncilType(), assignedMembers.size(), ballots, request);
         EvaluationResult resolvedResult = request.result() != null ? request.result() : tally.suggestedResult();
+
+        if (council.getCouncilType() == CouncilType.TUYEN_CHON && resolvedResult == EvaluationResult.DAT) {
+            if (tally.floorViolation() != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Không đủ điều kiện phê duyệt tuyển chọn (BM.07): " + tally.floorViolation()
+                                + " (quy định QT.01-KHCN yêu cầu >= 55 điểm và không có tiêu chí nào dưới mức điểm tối thiểu)");
+            }
+            BigDecimal passScore = configDecimal("diem_dat_tuyen_chon", "55");
+            if (tally.finalAvg() != null && tally.finalAvg().compareTo(passScore) < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Không đủ điều kiện phê duyệt tuyển chọn (BM.07): Điểm TB hợp lệ (" + tally.finalAvg() + ") dưới " + passScore + " điểm");
+            }
+        }
+
+        if (request.finalizeResult() && council.getCouncilType() == CouncilType.NGHIEM_THU) {
+            validateAcceptanceCouncilComposition(assignedMembers);
+        }
 
         summary.updateMinutes(
                 tally.presentCount(), tally.absentCount(), clean(request.guests()),
@@ -337,48 +380,124 @@ public class CouncilService {
             EvaluationResult suggested = (present > 0 && !bm04.isEmpty())
                     ? ((pass * 3 > present * 2) ? EvaluationResult.DAT : EvaluationResult.KHONG_DAT)
                     : null;
-            return new TallyResult(present, absent, pass, fail, null, null, null, null, null, null, null, suggested);
+            return new TallyResult(present, absent, pass, fail, null, null, null, null, null, null, null, suggested, null);
         }
 
         if (type == CouncilType.TUYEN_CHON || type == CouncilType.NGHIEM_THU) {
             AssessmentFormType targetForm = type == CouncilType.TUYEN_CHON ? AssessmentFormType.BM06 : AssessmentFormType.BM14;
-            List<BigDecimal> scores = ballots.stream()
+            List<CouncilAssessment> scoredBallots = ballots.stream()
                     .filter(b -> b.getFormType() == targetForm && b.getTotalScore() != null)
-                    .map(CouncilAssessment::getTotalScore)
                     .toList();
-            int present = req.presentMemberCount() != null ? req.presentMemberCount() : (scores.isEmpty() ? assignedCount : scores.size());
+            int present = req.presentMemberCount() != null ? req.presentMemberCount() : (scoredBallots.isEmpty() ? assignedCount : scoredBallots.size());
             int absent = req.absentMemberCount() != null ? req.absentMemberCount() : Math.max(0, assignedCount - present);
-            if (scores.isEmpty()) {
-                return new TallyResult(present, absent, null, null, null, 0, null, 0, 0, null, null, null);
+            if (scoredBallots.isEmpty()) {
+                return new TallyResult(present, absent, null, null, null, 0, null, 0, 0, null, null, null, null);
             }
-            BigDecimal sum = scores.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
-            int count = scores.size();
+            BigDecimal sum = scoredBallots.stream().map(CouncilAssessment::getTotalScore).reduce(BigDecimal.ZERO, BigDecimal::add);
+            int count = scoredBallots.size();
             BigDecimal initialAvg = sum.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
             BigDecimal maxDev = configDecimal("do_lech_diem_khong_hop_le", "20");
-            List<BigDecimal> validScores = scores.stream()
-                    .filter(s -> s.subtract(initialAvg).abs().compareTo(maxDev) <= 0)
+            List<CouncilAssessment> validBallots = scoredBallots.stream()
+                    .filter(b -> b.getTotalScore().subtract(initialAvg).abs().compareTo(maxDev) <= 0)
                     .toList();
-            int validCount = validScores.size();
+            int validCount = validBallots.size();
             int invalidCount = count - validCount;
-            BigDecimal validSum = validScores.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal validSum = validBallots.stream().map(CouncilAssessment::getTotalScore).reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal finalAvg = validCount > 0
                     ? validSum.divide(BigDecimal.valueOf(validCount), 2, RoundingMode.HALF_UP)
                     : initialAvg;
 
             EvaluationResult suggested;
+            String floorViolation = null;
             if (type == CouncilType.TUYEN_CHON) {
                 BigDecimal passScore = configDecimal("diem_dat_tuyen_chon", "55");
-                suggested = finalAvg.compareTo(passScore) >= 0 ? EvaluationResult.DAT : EvaluationResult.KHONG_DAT;
+                floorViolation = findBm06CriterionFloorViolation(validBallots);
+                suggested = (finalAvg.compareTo(passScore) >= 0 && floorViolation == null)
+                        ? EvaluationResult.DAT : EvaluationResult.KHONG_DAT;
             } else {
                 suggested = gradeAcceptanceScore(finalAvg);
             }
             return new TallyResult(present, absent, null, null, sum, count, initialAvg,
-                    validCount, invalidCount, validSum, finalAvg, suggested);
+                    validCount, invalidCount, validSum, finalAvg, suggested, floorViolation);
         }
 
         int present = req.presentMemberCount() != null ? req.presentMemberCount() : assignedCount;
         int absent = req.absentMemberCount() != null ? req.absentMemberCount() : Math.max(0, assignedCount - present);
-        return new TallyResult(present, absent, null, null, null, null, null, null, null, null, null, null);
+        return new TallyResult(present, absent, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    /**
+     * BM.06/BM.07 (Trang 21–22): Kiểm tra các phiếu BM06 hợp lệ không có tiêu chí nào dưới điểm tối thiểu.
+     */
+    private String findBm06CriterionFloorViolation(List<CouncilAssessment> validBallots) {
+        if (validBallots.isEmpty()) return null;
+        JsonNode criteria = forms.findById(AssessmentFormType.BM06.name()).map(FormCatalogEntry::getCriteria).orElse(null);
+        if (criteria == null || !criteria.isArray()) return null;
+        for (CouncilAssessment ballot : validBallots) {
+            JsonNode details = ballot.getScoreDetails();
+            if (details == null || !details.isObject()) continue;
+            for (JsonNode item : criteria) {
+                String key = item.hasNonNull("ma") ? item.get("ma").stringValue(null) : null;
+                if (key == null || !item.has("min") || !details.has(key)) continue;
+                JsonNode entry = details.get(key);
+                JsonNode scoreNode = entry.isObject() ? entry.get("diem") : entry;
+                if (scoreNode != null && scoreNode.isNumber()) {
+                    BigDecimal val = scoreNode.decimalValue();
+                    BigDecimal min = item.get("min").decimalValue();
+                    if (val.compareTo(min) < 0) {
+                        return "phiếu hợp lệ có tiêu chí " + key + " đạt " + val + " điểm < mức tối thiểu (" + min + " điểm)";
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * BM.11 Mục 7 (Trang 26) & BM.13 (Trang 29):
+     * Hội đồng nghiệm thu 05–07 thành viên: 01 Chủ tịch, 02 Phản biện (>= 01 Phản biện ngoài Trường ĐHSPKT),
+     * các Ủy viên, 01 Ủy viên Thư ký thuộc P.QLKH&HTQT.
+     */
+    private void validateAcceptanceCouncilComposition(List<CouncilMember> projectMembers) {
+        int size = projectMembers.size();
+        if (size < 5 || size > 7) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Theo quy định BM.11/BM.13 (QT.01-KHCN), Hội đồng nghiệm thu phải có từ 05 đến 07 thành viên (hiện phân công " + size + " thành viên)");
+        }
+        Map<Long, UserAccount> userMap = users.findAllById(
+                        projectMembers.stream().map(CouncilMember::getUserId).collect(Collectors.toSet()))
+                .stream().collect(Collectors.toMap(UserAccount::getId, Function.identity()));
+
+        long chairCount = projectMembers.stream().filter(m -> m.getPosition() == CouncilPosition.CHU_TICH).count();
+        if (chairCount != 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Theo quy định BM.11/BM.13 (QT.01-KHCN), Hội đồng nghiệm thu bắt buộc có đúng 01 Chủ tịch hội đồng");
+        }
+
+        List<CouncilMember> secretaries = projectMembers.stream()
+                .filter(m -> m.getPosition() == CouncilPosition.THU_KY).toList();
+        if (secretaries.size() != 1 || !isScienceOfficeSecretary(userMap.get(secretaries.getFirst().getUserId()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Theo quy định BM.11/BM.13 (QT.01-KHCN), Hội đồng nghiệm thu bắt buộc có 01 Ủy viên Thư ký thuộc Phòng QLKH&HTQT");
+        }
+
+        List<CouncilMember> reviewers = projectMembers.stream()
+                .filter(m -> m.getPosition() == CouncilPosition.PHAN_BIEN_1 || m.getPosition() == CouncilPosition.PHAN_BIEN_2)
+                .toList();
+        boolean hasExternalReviewer = reviewers.stream()
+                .map(m -> userMap.get(m.getUserId()))
+                .anyMatch(u -> u != null && u.isExternal());
+        if (reviewers.size() != 2 || !hasExternalReviewer) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Theo quy định BM.11/BM.13 (QT.01-KHCN), Hội đồng nghiệm thu bắt buộc có đủ 02 Ủy viên Phản biện, trong đó ít nhất 01 Phản biện ngoài Trường ĐHSPKT");
+        }
+    }
+
+    private boolean isScienceOfficeSecretary(UserAccount user) {
+        if (user == null || user.isExternal()) return false;
+        if ("QLKH".equalsIgnoreCase(user.getDepartmentCode())) return true;
+        List<String> roleCodes = users.findRoleCodes(user.getId());
+        return roleCodes != null && roleCodes.contains("QLKH");
     }
 
     private EvaluationResult gradeAcceptanceScore(BigDecimal score) {
@@ -510,5 +629,5 @@ public class CouncilService {
             Integer presentCount, Integer absentCount, Integer passVotes, Integer failVotes,
             BigDecimal totalScore, Integer totalScoreCount, BigDecimal initialAvg,
             Integer validCount, Integer invalidCount, BigDecimal validTotal,
-            BigDecimal finalAvg, EvaluationResult suggestedResult) { }
+            BigDecimal finalAvg, EvaluationResult suggestedResult, String floorViolation) { }
 }

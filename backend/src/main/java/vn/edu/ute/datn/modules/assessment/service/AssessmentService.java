@@ -25,6 +25,7 @@ import vn.edu.ute.datn.modules.council.entity.CouncilPosition;
 import vn.edu.ute.datn.modules.council.entity.CouncilProjectId;
 import vn.edu.ute.datn.modules.council.entity.CouncilProjectSummary;
 import vn.edu.ute.datn.modules.council.entity.CouncilType;
+import vn.edu.ute.datn.modules.council.entity.EvaluationResult;
 import vn.edu.ute.datn.modules.council.repository.CouncilMemberRepository;
 import vn.edu.ute.datn.modules.council.repository.CouncilProjectSummaryRepository;
 import vn.edu.ute.datn.modules.council.repository.CouncilRepository;
@@ -127,6 +128,8 @@ public class AssessmentService {
         }
 
         validateCriteriaBounds(request.formType(), request.scoreDetails(), request.totalScore());
+        EvaluationResult resolvedResult = resolveAndValidateResultStatus(
+                request.formType(), request.scoreDetails(), request.totalScore(), request.resultStatus());
 
         CouncilAssessment entity = assessments.findByCouncilIdAndProjectIdAndEvaluatorIdAndFormType(
                 request.councilId(), request.projectId(), actorId, request.formType()).orElse(null);
@@ -134,9 +137,9 @@ public class AssessmentService {
         if (created) {
             entity = new CouncilAssessment();
             entity.initialize(request.councilId(), request.projectId(), actorId, request.formType(),
-                    request.totalScore(), request.resultStatus(), request.scoreDetails(), clean(request.note()));
+                    request.totalScore(), resolvedResult, request.scoreDetails(), clean(request.note()));
         } else {
-            entity.updateEvaluation(request.totalScore(), request.resultStatus(), request.scoreDetails(), clean(request.note()));
+            entity.updateEvaluation(request.totalScore(), resolvedResult, request.scoreDetails(), clean(request.note()));
         }
         CouncilAssessment saved = assessments.saveAndFlush(entity);
         audit.record(actorId, created ? "GUI_PHIEU_DANH_GIA" : "CAP_NHAT_PHIEU_DANH_GIA",
@@ -167,6 +170,53 @@ public class AssessmentService {
                 }
             }
         }
+    }
+
+    /**
+     * BM.06-QT.01-KHCN (Trang 21): Phê duyệt >= 55 điểm, trong đó không có tiêu chí nào dưới mức điểm tối thiểu.
+     */
+    private EvaluationResult resolveAndValidateResultStatus(AssessmentFormType formType, JsonNode scoreDetails,
+                                                            BigDecimal totalScore, EvaluationResult requestedResult) {
+        if (formType != AssessmentFormType.BM06) {
+            return requestedResult;
+        }
+        String minViolation = findBm06MinimumViolation(scoreDetails);
+        boolean belowPassTotal = totalScore == null || totalScore.compareTo(new BigDecimal("55")) < 0;
+        if (minViolation != null) {
+            if (requestedResult == EvaluationResult.DAT) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Theo quy định BM.06 (QT.01-KHCN), " + minViolation + " nên phiếu không đủ điều kiện xếp loại Đạt (Phê duyệt)");
+            }
+            return EvaluationResult.KHONG_DAT;
+        }
+        if (belowPassTotal) {
+            if (requestedResult == EvaluationResult.DAT) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Theo quy định BM.06 (QT.01-KHCN), tổng điểm (" + totalScore + ") dưới 55 điểm nên không đủ điều kiện Phê duyệt");
+            }
+            return EvaluationResult.KHONG_DAT;
+        }
+        return requestedResult != null ? requestedResult : EvaluationResult.DAT;
+    }
+
+    private String findBm06MinimumViolation(JsonNode scoreDetails) {
+        if (scoreDetails == null || !scoreDetails.isObject()) return null;
+        JsonNode criteria = forms.findById(AssessmentFormType.BM06.name()).map(FormCatalogEntry::getCriteria).orElse(null);
+        if (criteria == null || !criteria.isArray()) return null;
+        for (JsonNode item : criteria) {
+            String key = item.hasNonNull("ma") ? item.get("ma").stringValue(null) : null;
+            if (key == null || !item.has("min") || !scoreDetails.has(key)) continue;
+            JsonNode entry = scoreDetails.get(key);
+            JsonNode scoreNode = entry.isObject() ? entry.get("diem") : entry;
+            if (scoreNode != null && scoreNode.isNumber()) {
+                BigDecimal val = scoreNode.decimalValue();
+                BigDecimal min = item.get("min").decimalValue();
+                if (val.compareTo(min) < 0) {
+                    return "tiêu chí " + key + " đạt " + val + " điểm thấp hơn mức tối thiểu (" + min + " điểm)";
+                }
+            }
+        }
+        return null;
     }
 
     private List<AssessmentFormType> applicableFormsFor(CouncilType councilType, CouncilPosition position) {

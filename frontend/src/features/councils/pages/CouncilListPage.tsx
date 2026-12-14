@@ -18,6 +18,7 @@ import {
   COUNCIL_TYPE_LABELS,
   GRADE_LABELS,
 } from '../../../utils/labels'
+import { openOfficialFormPrint } from '../../../utils/officialFormPrinter'
 
 type Props = { token: string; roles: string[]; userId: number }
 
@@ -208,6 +209,71 @@ export default function CouncilListPage({ token, roles, userId }: Props) {
     )
   }
 
+  function evaluateAcceptanceComposition(council: Council, projectId: number) {
+    const list = council.assignments.filter((a) => a.projectId === projectId)
+    const sizeOk = list.length >= 5 && list.length <= 7
+    const chairOk = list.filter((a) => a.position === 'CHU_TICH').length === 1
+    const reviewers = list.filter((a) => a.position === 'PHAN_BIEN_1' || a.position === 'PHAN_BIEN_2')
+    const twoReviewersOk = reviewers.length === 2
+    const externalReviewerOk = reviewers.some((a) => a.external)
+    const secretary = list.find((a) => a.position === 'THU_KY')
+    const secDir = secretary ? directory.find((u) => u.id === secretary.userId) : undefined
+    const secretaryQlkhOk = Boolean(secretary && !secretary.external && secDir?.departmentCode === 'QLKH')
+    return {
+      total: list.length,
+      sizeOk,
+      chairOk,
+      twoReviewersOk,
+      externalReviewerOk,
+      secretaryQlkhOk,
+      allValid: sizeOk && chairOk && twoReviewersOk && externalReviewerOk && secretaryQlkhOk,
+    }
+  }
+
+  function handlePrintMinutes(council: Council, s: Council['projectSummaries'][number]) {
+    const minutesCodeMap: Record<CouncilType, { code: string; fullCode: string; title: string }> = {
+      DANH_MUC: { code: 'BM05', fullCode: 'BM.05-QT.01-KHCN', title: 'BIÊN BẢN HỌP HỘI ĐỒNG TƯ VẤN XÁC ĐỊNH DANH MỤC ĐỀ TÀI' },
+      TUYEN_CHON: { code: 'BM07', fullCode: 'BM.07-QT.01-KHCN', title: 'BIÊN BẢN HỌP HỘI ĐỒNG TƯ VẤN TUYỂN CHỌN CHỦ NHIỆM ĐỀ TÀI' },
+      TIEN_DO: { code: 'BM10', fullCode: 'BM.10-QT.01-KHCN', title: 'BIÊN BẢN HỌP ĐÁNH GIÁ TÌNH HÌNH THỰC HIỆN ĐỀ TÀI' },
+      NGHIEM_THU: { code: 'BM16', fullCode: 'BM.16-QT.01-KHCN', title: 'BIÊN BẢN HỌP HỘI ĐỒNG ĐÁNH GIÁ NGHIỆM THU ĐỀ TÀI KH&CN CẤP TRƯỜNG' },
+      THANH_LY: { code: 'BM19', fullCode: 'BM.19-QT.01-KHCN', title: 'BIÊN BẢN HỌP HỘI ĐỒNG THANH LÝ ĐỀ TÀI KH&CN CẤP TRƯỜNG' },
+    }
+    const meta = minutesCodeMap[council.councilType]
+    const proj = projects.find((p) => p.id === s.projectId) ?? null
+    const projectMembers = council.assignments.filter((a) => a.projectId === s.projectId)
+    openOfficialFormPrint({
+      formCode: meta.code,
+      fullCode: meta.fullCode,
+      formTitle: meta.title,
+      project: proj,
+      content: {
+        ma_hoi_dong: `${council.code} — ${council.name ?? ''}`,
+        ngay_hop: `${council.meetingDate ?? '—'} ${council.meetingLocation ? `tại ${council.meetingLocation}` : ''}`,
+        so_thanh_vien_co_mat: `${s.presentMemberCount ?? projectMembers.length} có mặt / ${s.absentMemberCount ?? 0} vắng mặt`,
+        ...(council.councilType === 'DANH_MUC'
+          ? {
+              so_phieu_dat: s.passVoteCount ?? 0,
+              so_phieu_khong_dat: s.failVoteCount ?? 0,
+            }
+          : {
+              diem_tb_ban_dau: s.initialAvgScore ?? '—',
+              so_dau_diem_hop_le: `${s.validScoreCount ?? '—'} hợp lệ / ${s.invalidScoreCount ?? 0} không hợp lệ (lệch > 20 điểm)`,
+              diem_tb_cuoi_cung: s.finalAvgScore ?? '—',
+            }),
+        ket_qua: s.result ? (GRADE_LABELS[s.result] ?? s.result) : 'Chưa tổng hợp',
+        ket_luan_kien_nghi: s.conclusion ?? '—',
+        ...(council.councilType === 'THANH_LY' && s.liquidationReason ? { ly_do_thanh_ly: s.liquidationReason } : {}),
+      },
+      extraRows: projectMembers.map((m, idx) => ({
+        code: String(idx + 1),
+        title: `${m.fullName} ${m.external ? `(${m.workplace || 'Ngoài trường'})` : '(Trường ĐHSPKT)'}`,
+        value: COUNCIL_POSITION_LABELS[m.position],
+        note: m.external ? 'Chuyên gia ngoài trường' : 'Cán bộ trong trường',
+      })),
+      signatures: ['CHỦ TỊCH HỘI ĐỒNG', 'ỦY VIÊN THƯ KÝ'],
+    })
+  }
+
   return (
     <section className="content-card">
       <div className="section-heading">
@@ -341,7 +407,12 @@ export default function CouncilListPage({ token, roles, userId }: Props) {
                     <option value="" disabled>Chọn chuyên gia / giảng viên</option>
                     {directory.map((u) => (
                       <option key={u.id} value={u.id}>
-                        {u.fullName} {u.external ? '(Ngoài trường)' : `(${u.departmentCode ?? 'Trong trường'})`}
+                        {u.fullName}{' '}
+                        {u.external
+                          ? '(Chuyên gia ngoài trường)'
+                          : u.departmentCode === 'QLKH'
+                            ? '(P.QLKH&HTQT - Hợp lệ Thư ký)'
+                            : `(${u.departmentCode ?? 'Trong trường'})`}
                       </option>
                     ))}
                   </select>
@@ -400,6 +471,32 @@ export default function CouncilListPage({ token, roles, userId }: Props) {
           </div>
 
           {/* Summaries & Minutes */}
+          {selectedCouncil.councilType === 'NGHIEM_THU' && selectedCouncil.projectSummaries.length > 0 && (
+            <div className="subpanel" style={{ marginTop: 14 }}>
+              <strong>Kiểm tra cơ cấu Hội đồng nghiệm thu chuẩn BM.11 / BM.13 (QT.01-KHCN)</strong>
+              {selectedCouncil.projectSummaries.map((s) => {
+                const check = evaluateAcceptanceComposition(selectedCouncil, s.projectId)
+                return (
+                  <div key={s.projectId} style={{ marginTop: 8, fontSize: 13, lineHeight: 1.6 }}>
+                    <div>
+                      <b>{s.projectCode}:</b>{' '}
+                      <span className={`type-chip ${check.allValid ? 'open-chip' : 'warn-chip'}`}>
+                        {check.allValid ? 'Đạt chuẩn cơ cấu HĐ nghiệm thu' : 'Chưa đủ điều kiện chốt BM.16'}
+                      </span>
+                    </div>
+                    <div className="muted" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', marginTop: 4 }}>
+                      <span>{check.sizeOk ? '✓' : '✗'} Quy mô 05–07 TV (hiện {check.total}/7)</span>
+                      <span>{check.chairOk ? '✓' : '✗'} 01 Chủ tịch HĐ</span>
+                      <span>{check.twoReviewersOk ? '✓' : '✗'} Đủ 02 Phản biện</span>
+                      <span>{check.externalReviewerOk ? '✓' : '✗'} &ge; 01 Phản biện ngoài Trường ĐHSPKT</span>
+                      <span>{check.secretaryQlkhOk ? '✓' : '✗'} 01 Thư ký thuộc P.QLKH&HTQT</span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
           <div className="subpanel" style={{ marginTop: 14 }}>
             <strong>Tổng hợp biên bản đánh giá từng đề tài (`hoi_dong_de_tai`)</strong>
             {selectedCouncil.projectSummaries.length === 0 ? (
@@ -445,6 +542,13 @@ export default function CouncilListPage({ token, roles, userId }: Props) {
                           )}
                         </td>
                         <td className="row-actions">
+                          <button
+                            type="button"
+                            className="edit-button"
+                            onClick={() => handlePrintMinutes(selectedCouncil, s)}
+                          >
+                            In biên bản A4
+                          </button>
                           <button
                             type="button"
                             className="edit-button"

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import axios from 'axios'
 import { getDepartments } from '../../departments/api'
 import type { Department } from '../../departments/types'
@@ -13,18 +13,11 @@ import {
   submitJsonDocument,
   uploadProjectDocument,
 } from '../api'
+import { OFFICIAL_FORM_SCHEMAS, buildInitialFormValues, getFieldLabel } from '../formSchemas'
 import type { FormCatalogEntry, ProjectDocument } from '../types'
+import { openOfficialFormPrint } from '../../../utils/officialFormPrinter'
 
 type Props = { token: string; roles: string[] }
-
-const FORM_TEMPLATES: Record<string, Record<string, unknown>> = {
-  BM02: { don_vi_tiep_nhan: 'Khoa / Trung tâm ứng dụng', cam_ket_su_dung: 'Cam kết phối hợp thử nghiệm và ứng dụng sản phẩm sau nghiệm thu' },
-  BM03: { nam_hoc: '2026-2027', y_kien_bcn_khoa: 'Đề xuất phù hợp định hướng nghiên cứu của Khoa' },
-  BM11: { ngay_de_nghi: new Date().toISOString().slice(0, 10), tom_tat_ket_qua: 'Đã hoàn thành đầy đủ mục tiêu và sản phẩm theo thuyết minh' },
-  BM12: { don_vi_nhan_ban_giao: 'Khoa chủ quản / P.QLKH&HTQT', danh_muc_san_pham: '01 phần mềm, 01 báo cáo tổng kết, 01 bài báo khoa học' },
-  BM23: { noi_dung_da_chinh_sua: 'Đã tiếp thu và chỉnh sửa toàn bộ góp ý theo biên bản họp hội đồng nghiệm thu BM16' },
-  BM25: { tom_tat_bao_cao_tong_ket: 'Báo cáo tổng kết kết quả nghiên cứu đề tài KH&CN cấp Trường', so_cuon_nop: 5 },
-}
 
 export default function ProjectDocumentsPage({ token, roles }: Props) {
   const [tab, setTab] = useState<'dossier' | 'archive' | 'catalog'>('dossier')
@@ -37,8 +30,10 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [mode, setMode] = useState<'none' | 'json' | 'upload'>('none')
+  const [editorStyle, setEditorStyle] = useState<'structured' | 'raw'>('structured')
   const [formCode, setFormCode] = useState('BM11')
-  const [jsonText, setJsonText] = useState(JSON.stringify(FORM_TEMPLATES.BM11, null, 2))
+  const [structuredValues, setStructuredValues] = useState<Record<string, unknown>>(() => buildInitialFormValues('BM11'))
+  const [jsonText, setJsonText] = useState(() => JSON.stringify(buildInitialFormValues('BM11'), null, 2))
   const [file, setFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -48,6 +43,10 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
   const [archYear, setArchYear] = useState('')
 
   const canReview = roles.includes('QLKH') || roles.includes('BCN_KHOA')
+  const selectedProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId),
+    [projects, selectedProjectId],
+  )
 
   useEffect(() => {
     let active = true
@@ -59,6 +58,9 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
         setDepartments(deptData)
         if (projData.length > 0) {
           setSelectedProjectId(projData[0].id)
+          const init = buildInitialFormValues('BM11', projData[0])
+          setStructuredValues(init)
+          setJsonText(JSON.stringify(init, null, 2))
         }
       })
       .catch(() => {
@@ -82,22 +84,59 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
       .catch(() => setDocuments([]))
   }, [token, selectedProjectId])
 
+  function syncStructuredToAll(next: Record<string, unknown>) {
+    setStructuredValues(next)
+    setJsonText(JSON.stringify(next, null, 2))
+  }
+
   function handleFormCodeChange(code: string) {
     setFormCode(code)
-    const tpl = FORM_TEMPLATES[code] ?? { ghi_chu: `Nội dung biểu mẫu ${code}` }
-    setJsonText(JSON.stringify(tpl, null, 2))
+    const init = buildInitialFormValues(code, selectedProject)
+    syncStructuredToAll(init)
+  }
+
+  function handleProjectChange(projectId: number) {
+    setSelectedProjectId(projectId)
+    const nextProj = projects.find((p) => p.id === projectId)
+    const init = buildInitialFormValues(formCode, nextProj)
+    syncStructuredToAll(init)
+  }
+
+  function switchEditorStyle(nextStyle: 'structured' | 'raw') {
+    if (nextStyle === 'structured' && editorStyle === 'raw') {
+      try {
+        const parsed = JSON.parse(jsonText) as Record<string, unknown>
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          setStructuredValues(parsed)
+        }
+      } catch {
+        setError('JSON hiện tại chưa hợp lệ, vui lòng sửa cú pháp trước khi chuyển về Form trực quan.')
+        return
+      }
+    } else if (nextStyle === 'raw') {
+      setJsonText(JSON.stringify(structuredValues, null, 2))
+    }
+    setError('')
+    setEditorStyle(nextStyle)
+  }
+
+  function resolvePayloadForSave(): Record<string, unknown> | null {
+    if (editorStyle === 'structured') {
+      return structuredValues
+    }
+    try {
+      return JSON.parse(jsonText) as Record<string, unknown>
+    } catch {
+      setError('Nội dung biểu mẫu phải là JSON hợp lệ.')
+      return null
+    }
   }
 
   async function submitJson(e: FormEvent) {
     e.preventDefault()
     if (!selectedProjectId) return
-    let parsed: Record<string, unknown>
-    try {
-      parsed = JSON.parse(jsonText) as Record<string, unknown>
-    } catch {
-      setError('Nội dung biểu mẫu phải là JSON hợp lệ.')
-      return
-    }
+    const parsed = resolvePayloadForSave()
+    if (!parsed) return
     setSaving(true)
     setError('')
     try {
@@ -114,10 +153,12 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
   async function submitUpload(e: FormEvent) {
     e.preventDefault()
     if (!selectedProjectId || !file) return
+    const parsed = resolvePayloadForSave()
+    if (!parsed) return
     setSaving(true)
     setError('')
     try {
-      await uploadProjectDocument(token, selectedProjectId, formCode, file, jsonText)
+      await uploadProjectDocument(token, selectedProjectId, formCode, file, JSON.stringify(parsed))
       setDocuments(await getProjectDocuments(token, selectedProjectId))
       setFile(null)
       setMode('none')
@@ -131,7 +172,7 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
   async function handleReview(doc: ProjectDocument, status: 'APPROVED' | 'REJECTED') {
     const note = window.prompt(
       status === 'APPROVED' ? `Xác nhận hợp lệ cho ${doc.formCode} (v${doc.version}):` : `Lý do từ chối ${doc.formCode} (v${doc.version}):`,
-      status === 'APPROVED' ? 'Biểu mẫu đầy đủ, đúng quy định' : '',
+      status === 'APPROVED' ? 'Biểu mẫu đầy đủ, đúng quy định QT.01-KHCN' : '',
     )
     if (!note?.trim()) return
     setError('')
@@ -165,13 +206,43 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
     }
   }, [tab])
 
+  function handlePrintDocument(doc: ProjectDocument) {
+    const proj = projects.find((p) => p.id === doc.projectId) ?? selectedProject ?? null
+    const catalogMeta = forms.find((f) => f.code === doc.formCode)
+    openOfficialFormPrint({
+      formCode: doc.formCode,
+      fullCode: catalogMeta?.fullCode,
+      formTitle: doc.formName || catalogMeta?.name,
+      version: doc.version,
+      createdAt: doc.createdAt,
+      uploadedByName: doc.uploadedByName,
+      project: proj,
+      content: doc.content ?? (doc.fileName ? { tep_dinh_kem: doc.fileName } : {}),
+    })
+  }
+
+  function handlePreviewDraftPrint() {
+    const payload = resolvePayloadForSave()
+    if (!payload) return
+    const catalogMeta = forms.find((f) => f.code === formCode)
+    openOfficialFormPrint({
+      formCode,
+      fullCode: catalogMeta?.fullCode,
+      formTitle: catalogMeta?.name,
+      project: selectedProject ?? null,
+      content: payload,
+    })
+  }
+
+  const activeSchema = OFFICIAL_FORM_SCHEMAS[formCode]
+
   return (
     <section className="content-card">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">HỒ SƠ, BIỂU MẪU VÀ LƯU TRỮ</p>
+          <p className="eyebrow">HỒ SƠ, BIỂU MẪU VÀ LƯU TRỮ · ISO QT.01-KHCN</p>
           <h2>Quản lý biểu mẫu & Tài liệu đề tài</h2>
-          <p className="muted">Quản lý phiên bản biểu mẫu BM01–BM25, tệp đính kèm và tra cứu hồ sơ lưu trữ.</p>
+          <p className="muted">Số hóa nhập liệu trực quan, quản lý phiên bản biểu mẫu BM01–BM25, xuất bản in chuẩn A4 và lưu trữ hồ sơ.</p>
         </div>
         <span className="count">{forms.length} danh mục BM</span>
       </div>
@@ -184,7 +255,7 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
           Tra cứu lưu trữ (BR-13)
         </button>
         <button type="button" className={`tab-button ${tab === 'catalog' ? 'active' : ''}`} onClick={() => setTab('catalog')}>
-          Danh mục biểu mẫu & Tiêu chí
+          Danh mục biểu mẫu & Phôi in A4
         </button>
       </div>
 
@@ -195,7 +266,7 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
           <div className="project-filters">
             <label style={{ flex: 1 }}>
               Chọn đề tài làm việc
-              <select value={selectedProjectId || ''} onChange={(e) => setSelectedProjectId(Number(e.target.value))}>
+              <select value={selectedProjectId || ''} onChange={(e) => handleProjectChange(Number(e.target.value))}>
                 {projects.length === 0 && <option value="">Chưa có đề tài</option>}
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -206,10 +277,26 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
             </label>
             {selectedProjectId > 0 && (
               <div className="heading-actions" style={{ marginBottom: 4 }}>
-                <button type="button" className="edit-button" onClick={() => setMode(mode === 'json' ? 'none' : 'json')}>
-                  + Khai báo biểu mẫu số (JSON)
+                <button
+                  type="button"
+                  className="edit-button"
+                  onClick={() => {
+                    const nextMode = mode === 'json' ? 'none' : 'json'
+                    if (nextMode === 'json') syncStructuredToAll(buildInitialFormValues(formCode, selectedProject))
+                    setMode(nextMode)
+                  }}
+                >
+                  + Khai báo biểu mẫu số QT.01
                 </button>
-                <button type="button" className="add-button" onClick={() => setMode(mode === 'upload' ? 'none' : 'upload')}>
+                <button
+                  type="button"
+                  className="add-button"
+                  onClick={() => {
+                    const nextMode = mode === 'upload' ? 'none' : 'upload'
+                    if (nextMode === 'upload') syncStructuredToAll(buildInitialFormValues(formCode, selectedProject))
+                    setMode(nextMode)
+                  }}
+                >
                   + Tải tệp đính kèm
                 </button>
               </div>
@@ -219,34 +306,149 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
           {mode !== 'none' && (
             <form className="department-form" onSubmit={mode === 'json' ? submitJson : submitUpload}>
               <div className="form-title">
-                <strong>{mode === 'json' ? 'Nộp biểu mẫu trực tuyến (tự động tạo phiên bản mới)' : 'Tải lên tệp hồ sơ / minh chứng'}</strong>
+                <div>
+                  <strong>
+                    {mode === 'json'
+                      ? 'Khai báo biểu mẫu trực tuyến chuẩn QT.01-KHCN (tự động đánh số phiên bản mới)'
+                      : 'Tải lên tệp hồ sơ / bản scan có chữ ký'}
+                  </strong>
+                </div>
                 <button type="button" className="form-close" onClick={() => setMode('none')}>×</button>
               </div>
+
               <div className="form-grid registration-form-grid">
-                <label className="wide-field">
-                  Loại biểu mẫu
+                <label style={{ gridColumn: 'span 2' }}>
+                  Chọn loại biểu mẫu quy trình QT.01-KHCN
                   <select value={formCode} onChange={(e) => handleFormCodeChange(e.target.value)}>
                     {forms.map((f) => (
                       <option key={f.code} value={f.code}>
-                        {f.code} — {f.name} {f.processStep ? `(Bước ${f.processStep})` : ''}
+                        {f.code} ({f.fullCode}) — {f.name} {f.processStep ? `[Bước ${f.processStep}]` : ''}
                       </option>
                     ))}
                   </select>
                 </label>
+
+                <label>
+                  Chế độ nhập liệu
+                  <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                    <button
+                      type="button"
+                      className={editorStyle === 'structured' ? 'add-button' : 'edit-button'}
+                      style={{ flex: 1, height: 36 }}
+                      onClick={() => switchEditorStyle('structured')}
+                    >
+                      Form chuẩn trực quan
+                    </button>
+                    <button
+                      type="button"
+                      className={editorStyle === 'raw' ? 'add-button' : 'edit-button'}
+                      style={{ flex: 1, height: 36 }}
+                      onClick={() => switchEditorStyle('raw')}
+                    >
+                      JSON nâng cao
+                    </button>
+                  </div>
+                </label>
+
                 {mode === 'upload' && (
                   <label className="wide-field">
-                    Chọn tệp tài liệu (PDF, Word, Excel, ZIP — lưu ngoài thư mục public)
+                    Chọn tệp tài liệu đính kèm (PDF, Word, Excel, ZIP — lưu trữ bảo mật ngoài thư mục webroot)
                     <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
                   </label>
                 )}
-                <label className="wide-field">
-                  {mode === 'json' ? 'Nội dung biểu mẫu (JSON)' : 'Thông tin ghi chú đính kèm (JSON tùy chọn)'}
-                  <textarea className="json-input" value={jsonText} onChange={(e) => setJsonText(e.target.value)} required={mode === 'json'} />
-                </label>
+
+                {editorStyle === 'structured' ? (
+                  activeSchema ? (
+                    activeSchema.fields.map((field) => {
+                      const val = structuredValues[field.key]
+                      return (
+                        <label key={field.key} className={field.wide ? 'wide-field' : undefined}>
+                          {field.label}
+                          {field.type === 'textarea' ? (
+                            <textarea
+                              rows={3}
+                              value={String(val ?? '')}
+                              placeholder={field.placeholder}
+                              required={mode === 'json' && field.required}
+                              onChange={(e) =>
+                                syncStructuredToAll({ ...structuredValues, [field.key]: e.target.value })
+                              }
+                            />
+                          ) : field.type === 'select' ? (
+                            <select
+                              value={String(val ?? field.options?.[0] ?? '')}
+                              onChange={(e) =>
+                                syncStructuredToAll({ ...structuredValues, [field.key]: e.target.value })
+                              }
+                            >
+                              {(field.options ?? []).map((opt) => (
+                                <option key={opt} value={opt}>{opt}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type={field.type}
+                              value={val == null ? '' : String(val)}
+                              placeholder={field.placeholder}
+                              required={mode === 'json' && field.required}
+                              onChange={(e) =>
+                                syncStructuredToAll({
+                                  ...structuredValues,
+                                  [field.key]: field.type === 'number' ? Number(e.target.value) : e.target.value,
+                                })
+                              }
+                            />
+                          )}
+                        </label>
+                      )
+                    })
+                  ) : (
+                    <>
+                      <label>
+                        Ngày lập hồ sơ
+                        <input
+                          type="date"
+                          value={String(structuredValues.ngay_lap ?? new Date().toISOString().slice(0, 10))}
+                          onChange={(e) => syncStructuredToAll({ ...structuredValues, ngay_lap: e.target.value })}
+                        />
+                      </label>
+                      <label className="wide-field">
+                        Nội dung chính của biểu mẫu {formCode}
+                        <textarea
+                          rows={3}
+                          value={String(structuredValues.noi_dung_chinh ?? '')}
+                          required={mode === 'json'}
+                          onChange={(e) => syncStructuredToAll({ ...structuredValues, noi_dung_chinh: e.target.value })}
+                        />
+                      </label>
+                      <label className="wide-field">
+                        Ghi chú bổ sung
+                        <input
+                          value={String(structuredValues.ghi_chu ?? '')}
+                          onChange={(e) => syncStructuredToAll({ ...structuredValues, ghi_chu: e.target.value })}
+                        />
+                      </label>
+                    </>
+                  )
+                ) : (
+                  <label className="wide-field">
+                    {mode === 'json' ? 'Dữ liệu cấu trúc biểu mẫu (JSON)' : 'Siêu dữ liệu đi kèm tệp (JSON tùy chọn)'}
+                    <textarea
+                      className="json-input"
+                      value={jsonText}
+                      onChange={(e) => setJsonText(e.target.value)}
+                      required={mode === 'json'}
+                    />
+                  </label>
+                )}
               </div>
+
               <div className="form-actions">
                 <button type="button" className="cancel-button" onClick={() => setMode('none')}>Hủy</button>
-                <button type="submit" disabled={saving}>{saving ? 'Đang xử lý…' : 'Lưu vào hồ sơ'}</button>
+                <button type="button" className="edit-button" onClick={handlePreviewDraftPrint}>
+                  Xem trước / In chuẩn A4
+                </button>
+                <button type="submit" disabled={saving}>{saving ? 'Đang xử lý…' : 'Lưu vào hồ sơ đề tài'}</button>
               </div>
             </form>
           )}
@@ -261,11 +463,11 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
                 <thead>
                   <tr>
                     <th>Mã BM</th>
-                    <th>Tên biểu mẫu / Tệp</th>
+                    <th>Tên biểu mẫu / Nội dung số hóa</th>
                     <th>Phiên bản</th>
                     <th>Người nộp / Thời điểm</th>
                     <th>Trạng thái</th>
-                    <th></th>
+                    <th>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -274,11 +476,22 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
                       <td className="code-cell">{doc.formCode}</td>
                       <td>
                         <strong>{doc.formName}</strong>
-                        {doc.fileName && <small className="table-subline">Tệp: {doc.fileName} ({Math.round((doc.fileSize ?? 0) / 1024)} KB)</small>}
-                        {doc.content && (
+                        {doc.fileName && (
+                          <small className="table-subline">
+                            Tệp đính kèm: {doc.fileName} ({Math.round((doc.fileSize ?? 0) / 1024)} KB)
+                          </small>
+                        )}
+                        {doc.content && Object.keys(doc.content).length > 0 && (
                           <details className="criteria-details">
-                            <summary>Xem dữ liệu biểu mẫu</summary>
-                            <pre>{JSON.stringify(doc.content, null, 2)}</pre>
+                            <summary>Xem các trường nội dung biểu mẫu ({Object.keys(doc.content).length} mục)</summary>
+                            <div style={{ padding: '8px 10px', fontSize: 13, lineHeight: 1.5 }}>
+                              {Object.entries(doc.content).map(([k, v]) => (
+                                <div key={k} style={{ marginBottom: 4 }}>
+                                  <b>{getFieldLabel(doc.formCode, k)}:</b>{' '}
+                                  <span>{typeof v === 'object' ? JSON.stringify(v) : String(v ?? '—')}</span>
+                                </div>
+                              ))}
+                            </div>
                           </details>
                         )}
                       </td>
@@ -293,6 +506,9 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
                         </span>
                       </td>
                       <td className="row-actions">
+                        <button type="button" className="edit-button" onClick={() => handlePrintDocument(doc)}>
+                          In chuẩn A4
+                        </button>
                         {doc.hasPhysicalFile && (
                           <button
                             type="button"
@@ -362,7 +578,7 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
                     <th>Phiên bản</th>
                     <th>Trạng thái</th>
                     <th>Người nộp</th>
-                    <th></th>
+                    <th>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -379,6 +595,9 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
                       <td><span className="type-chip">{doc.status}</span></td>
                       <td>{doc.uploadedByName}</td>
                       <td className="row-actions">
+                        <button type="button" className="edit-button" onClick={() => handlePrintDocument(doc)}>
+                          In chuẩn A4
+                        </button>
                         {doc.hasPhysicalFile && (
                           <button
                             type="button"
@@ -404,9 +623,10 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
             <thead>
               <tr>
                 <th>Mã</th>
-                <th>Biểu mẫu</th>
+                <th>Tên biểu mẫu & Cấu trúc tiêu chí (QT.01-KHCN)</th>
                 <th>Bước QT</th>
-                <th>Nơi lưu</th>
+                <th>Nơi lưu trữ</th>
+                <th>Phôi biểu mẫu</th>
               </tr>
             </thead>
             <tbody>
@@ -415,16 +635,55 @@ export default function ProjectDocumentsPage({ token, roles }: Props) {
                   <td className="code-cell">{form.code}</td>
                   <td>
                     <strong>{form.name}</strong>
-                    <small className="table-subline">{form.fullCode}</small>
-                    {form.criteria != null && (
+                    <small className="table-subline">Mã hiệu ISO: {form.fullCode}</small>
+                    {form.criteria != null && form.criteria.length > 0 && (
                       <details className="criteria-details">
-                        <summary>Xem cấu hình tiêu chí chấm</summary>
-                        <pre>{JSON.stringify(form.criteria, null, 2)}</pre>
+                        <summary>Xem bộ {form.criteria.length} tiêu chí đánh giá chuẩn</summary>
+                        <div style={{ padding: '8px 10px', fontSize: 13 }}>
+                          {form.criteria.map((c) => (
+                            <div key={c.ma} style={{ marginBottom: 4 }}>
+                              <b>[{c.ma}]</b> {c.nhom ? `(${c.nhom}) ` : ''}{c.ten}{' '}
+                              {c.max != null && (
+                                <span className="muted">
+                                  — Điểm: {c.min != null ? `Tối thiểu ${c.min} / ` : ''}Tối đa {c.max}
+                                </span>
+                              )}
+                              {c.dat_khong_dat && <span className="muted">— Chấm: Đạt / Không đạt</span>}
+                            </div>
+                          ))}
+                        </div>
                       </details>
                     )}
                   </td>
                   <td>{form.processStep ?? '—'}</td>
                   <td>{form.storageLocation ?? '—'}</td>
+                  <td className="row-actions">
+                    <button
+                      type="button"
+                      className="edit-button"
+                      onClick={() =>
+                        openOfficialFormPrint({
+                          formCode: form.code,
+                          fullCode: form.fullCode,
+                          formTitle: form.name,
+                          project: selectedProject ?? null,
+                          content: buildInitialFormValues(form.code, selectedProject),
+                          extraRows: form.criteria?.map((c) => ({
+                            code: c.ma,
+                            title: `${c.nhom ? `${c.nhom}: ` : ''}${c.ten}`,
+                            value:
+                              c.max != null
+                                ? `${c.min != null ? `[${c.min} – ${c.max}]` : `[0 – ${c.max}]`} điểm`
+                                : c.dat_khong_dat
+                                  ? 'Đạt / K.Đạt'
+                                  : 'Nhận xét',
+                          })),
+                        })
+                      }
+                    >
+                      Xem phôi A4
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

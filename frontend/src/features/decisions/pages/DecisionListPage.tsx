@@ -4,7 +4,7 @@ import { getProjects } from '../../research-projects/api'
 import type { ResearchProject } from '../../research-projects/types'
 import { downloadDecisionFile, getDecisions, saveDecision, uploadDecisionFile } from '../api'
 import type { Decision, DecisionForm, DecisionType } from '../types'
-import { DECISION_TYPE_LABELS, formatCurrency } from '../../../utils/labels'
+import { DECISION_TYPE_LABELS, formatCurrency, PROJECT_STATUS_LABELS } from '../../../utils/labels'
 
 type Props = { token: string; roles: string[] }
 
@@ -194,7 +194,7 @@ export default function DecisionListPage({ token, roles }: Props) {
                   >
                     {projects.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.code} · {p.title} ({p.status})
+                        {p.code} · {p.title} ({PROJECT_STATUS_LABELS[p.status] ?? p.status})
                       </option>
                     ))}
                   </select>

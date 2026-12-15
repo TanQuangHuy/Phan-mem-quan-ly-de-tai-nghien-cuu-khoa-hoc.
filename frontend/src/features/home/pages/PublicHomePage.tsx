@@ -51,7 +51,7 @@ export default function PublicHomePage({ onGoToLogin, isAuthenticatedView, onBac
       {/* Public Portal Topbar */}
       <header className="pub-topbar">
         <div className="pub-topbar-inner">
-          <a className="ute-brand-lockup topbar-brand" href="#top">
+          <a className="ute-brand-lockup topbar-brand" href="#top" aria-label="Về đầu trang đề tài">
             <img className="brand-logo" src="/logo-ute.png" alt="Logo Trường ĐH Sư phạm Kỹ thuật – ĐHĐN" />
             <span className="ute-brand-lines">
               <span className="ute-brand-sub">ĐẠI HỌC ĐÀ NẴNG</span>
@@ -67,9 +67,6 @@ export default function PublicHomePage({ onGoToLogin, isAuthenticatedView, onBac
           </nav>
 
           <div className="pub-actions">
-            <span className="pub-readonly-pill" title="Chế độ khách chỉ được xem thông tin công bố">
-              Chế độ xem công khai
-            </span>
             {isAuthenticatedView && onBackToWorkspace ? (
               <button type="button" className="pub-login-cta" onClick={onBackToWorkspace}>
                 ← Về Trang chủ quản lý
@@ -247,7 +244,7 @@ export default function PublicHomePage({ onGoToLogin, isAuthenticatedView, onBac
               )}
 
               <div className="pub-modal-note">
-                <span>Thông tin hiển thị ở chế độ xem công khai (chỉ đọc). Để quản lý hồ sơ, biểu mẫu hoặc nộp đề xuất, vui lòng đăng nhập tài khoản Nhà trường.</span>
+                <span>Thông tin công bố chỉ dùng để tra cứu. Đăng nhập tài khoản Nhà trường để quản lý hồ sơ, biểu mẫu hoặc nộp đề xuất.</span>
                 {!isAuthenticatedView && (
                   <button type="button" className="add-button" onClick={onGoToLogin}>
                     Đăng nhập →

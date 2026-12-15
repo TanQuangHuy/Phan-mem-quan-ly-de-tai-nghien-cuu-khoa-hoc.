@@ -17,12 +17,15 @@ import {
   COUNCIL_STATUS_LABELS,
   COUNCIL_TYPE_LABELS,
   GRADE_LABELS,
+  PROJECT_STATUS_LABELS,
 } from '../../../utils/labels'
 import { openOfficialFormPrint } from '../../../utils/officialFormPrinter'
+import { useActionDialog } from '../../../components/ActionDialog'
 
 type Props = { token: string; roles: string[]; userId: number }
 
 export default function CouncilListPage({ token, roles, userId }: Props) {
+  const actionDialog = useActionDialog()
   const [councils, setCouncils] = useState<Council[]>([])
   const [projects, setProjects] = useState<ResearchProject[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
@@ -396,7 +399,7 @@ export default function CouncilListPage({ token, roles, userId }: Props) {
                     <option value="" disabled>Chọn đề tài phù hợp giai đoạn</option>
                     {projects.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.code} · {p.title} ({p.status})
+                        {p.code} · {p.title} ({PROJECT_STATUS_LABELS[p.status] ?? p.status})
                       </option>
                     ))}
                   </select>
@@ -658,8 +661,12 @@ export default function CouncilListPage({ token, roles, userId }: Props) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm('Chốt biên bản sẽ khóa phiếu chấm và cập nhật chính thức trạng thái đề tài. Tiếp tục?')) {
+                  onClick={async () => {
+                    if (await actionDialog.confirm({
+                      title: 'Chốt biên bản hội đồng',
+                      message: 'Sau khi chốt, phiếu chấm sẽ bị khóa và trạng thái đề tài được cập nhật chính thức.',
+                      confirmLabel: 'Chốt biên bản',
+                    })) {
                       void handleSummarize(true)
                     }
                   }}
@@ -719,6 +726,7 @@ export default function CouncilListPage({ token, roles, userId }: Props) {
           </table>
         </div>
       )}
+      {actionDialog.dialog}
     </section>
   )
 }

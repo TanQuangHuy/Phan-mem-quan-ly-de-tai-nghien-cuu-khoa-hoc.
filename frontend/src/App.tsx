@@ -24,7 +24,6 @@ import { ROLE_LABELS } from './utils/labels'
 
 type PageKey =
   | 'home'
-  | 'public-preview'
   | 'notifications'
   | 'registration-periods'
   | 'projects'
@@ -41,16 +40,70 @@ type PageKey =
   | 'configuration'
   | 'account'
 
-const DEMO_PRESETS: Record<string, string[]> = {
-  'Toàn quyền thử nghiệm': ['ADMIN', 'QLKH', 'BGH', 'KH_TC', 'BCN_KHOA', 'HOI_DONG', 'GIANG_VIEN', 'CHU_NHIEM'],
-  'P. QLKH & HTQT': ['QLKH'],
-  'Ban Giám hiệu (BGH)': ['BGH'],
-  'BCN Khoa': ['BCN_KHOA', 'GIANG_VIEN'],
-  'Chủ nhiệm / Giảng viên': ['GIANG_VIEN', 'CHU_NHIEM'],
-  'Sinh viên NCKH': ['SINH_VIEN', 'CHU_NHIEM'],
-  'Thành viên Hội đồng': ['HOI_DONG', 'GIANG_VIEN'],
-  'P. Kế hoạch – Tài chính': ['KH_TC'],
-  'Quản trị hệ thống (ADMIN)': ['ADMIN'],
+type NavItem = { key: PageKey; icon: string; label: string }
+type NavGroup = { label: string; items: NavItem[] }
+
+const NAV_GROUPS: Array<{ roles: string[]; groups: NavGroup[] }> = [
+  { roles: ['ADMIN'], groups: [{ label: 'QUẢN TRỊ HỆ THỐNG', items: [
+    { key: 'users', icon: '♙', label: 'Người dùng & Phân quyền' },
+    { key: 'configuration', icon: '⚙', label: 'Cấu hình hệ thống' },
+    { key: 'departments', icon: '▦', label: 'Khoa / Đơn vị' },
+    { key: 'reports', icon: '📊', label: 'Nhật ký hệ thống' },
+  ] }] },
+  { roles: ['QLKH'], groups: [{ label: 'ĐIỀU PHỐI NGHIỆP VỤ NCKH', items: [
+    { key: 'registration-periods', icon: '◷', label: 'Đợt đăng ký' },
+    { key: 'projects', icon: '⌕', label: 'Quản lý đề tài' },
+    { key: 'documents', icon: '▤', label: 'Hồ sơ & Biểu mẫu' },
+    { key: 'councils', icon: '⚖', label: 'Hội đồng' },
+    { key: 'decisions', icon: '§', label: 'Quyết định & Kinh phí' },
+    { key: 'contracts', icon: '✒', label: 'Hợp đồng' },
+    { key: 'progress', icon: '📈', label: 'Theo dõi tiến độ' },
+    { key: 'adjustments', icon: '⇄', label: 'Điều chỉnh & Gia hạn' },
+    { key: 'reports', icon: '📊', label: 'Thống kê & Nhật ký' },
+    { key: 'departments', icon: '▦', label: 'Khoa / Đơn vị' },
+  ] }] },
+  { roles: ['BGH'], groups: [{ label: 'ĐIỀU HÀNH NHÀ TRƯỜNG', items: [
+    { key: 'projects', icon: '⌕', label: 'Danh mục đề tài' },
+    { key: 'decisions', icon: '§', label: 'Quyết định' },
+    { key: 'reports', icon: '📊', label: 'Thống kê toàn trường' },
+  ] }] },
+  { roles: ['KH_TC'], groups: [{ label: 'TÀI CHÍNH ĐỀ TÀI', items: [
+    { key: 'projects', icon: '⌕', label: 'Đề tài & Kinh phí' },
+    { key: 'decisions', icon: '§', label: 'Quyết định kinh phí' },
+    { key: 'contracts', icon: '✒', label: 'Hợp đồng & Tạm ứng' },
+    { key: 'reports', icon: '📊', label: 'Báo cáo tài chính' },
+  ] }] },
+  { roles: ['BCN_KHOA'], groups: [{ label: 'CÔNG VIỆC CẤP KHOA', items: [
+    { key: 'projects', icon: '⌕', label: 'Đề tài của khoa' },
+    { key: 'documents', icon: '▤', label: 'Hồ sơ đề tài' },
+    { key: 'councils', icon: '⚖', label: 'Hội đồng' },
+    { key: 'progress', icon: '📈', label: 'Theo dõi tiến độ' },
+    { key: 'reports', icon: '📊', label: 'Thống kê khoa' },
+  ] }] },
+  { roles: ['HOI_DONG'], groups: [{ label: 'HỘI ĐỒNG ĐÁNH GIÁ', items: [
+    { key: 'councils', icon: '⚖', label: 'Hội đồng được phân công' },
+    { key: 'assessments', icon: '✎', label: 'Phiếu chấm của tôi' },
+    { key: 'documents', icon: '▤', label: 'Hồ sơ cần xem' },
+  ] }] },
+  { roles: ['GIANG_VIEN', 'CHU_NHIEM', 'THANH_VIEN', 'SINH_VIEN'], groups: [{ label: 'KHÔNG GIAN NGHIÊN CỨU', items: [
+    { key: 'projects', icon: '⌕', label: 'Đề tài của tôi' },
+    { key: 'documents', icon: '▤', label: 'Hồ sơ & Biểu mẫu' },
+    { key: 'contracts', icon: '✒', label: 'Hợp đồng' },
+    { key: 'progress', icon: '📈', label: 'Báo cáo tiến độ' },
+    { key: 'adjustments', icon: '⇄', label: 'Điều chỉnh & Gia hạn' },
+  ] }] },
+]
+
+function getWorkspaceGroups(roles: string[]): NavGroup[] {
+  const groups: NavGroup[] = NAV_GROUPS.filter((entry) => entry.roles.some((role) => roles.includes(role)))
+    .flatMap((entry) => entry.groups)
+  const merged = new Map<string, NavItem>()
+  groups.flatMap((group) => group.items).forEach((item) => merged.set(item.key, item))
+  const workspaceGroups: NavGroup[] = [
+    { label: 'KHÔNG GIAN LÀM VIỆC', items: [{ key: 'home', icon: '⌂', label: 'Tổng quan' }, { key: 'notifications', icon: '🔔', label: 'Thông báo & Nhắc việc' }] },
+    ...groups.map((group) => ({ ...group, items: group.items.filter((item) => merged.get(item.key) === item) })),
+  ]
+  return workspaceGroups.filter((group) => group.items.length > 0)
 }
 
 const HERO_SLIDES = [
@@ -91,6 +144,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [guestScreen, setGuestScreen] = useState<'public-home' | 'login'>('public-home')
   const [activePage, setActivePage] = useState<PageKey>('home')
+  const [activeWorkspace, setActiveWorkspace] = useState('QLKH')
 
   useEffect(() => {
     if (session) return
@@ -114,6 +168,7 @@ export default function App() {
 
       const loggedIn = await login(cleanUser, password)
       setSession(loggedIn)
+      setActiveWorkspace(loggedIn.roles[0] ?? 'QLKH')
       setActivePage('home')
       setPassword('')
     } catch (cause) {
@@ -127,40 +182,34 @@ export default function App() {
     }
   }
 
-  function enterOfflineDemo() {
-    setSession({
-      accessToken: 'local-demo-token',
-      tokenType: 'Bearer',
-      expiresIn: 86400,
-      userId: 1,
-      username: 'demo',
-      fullName: 'TS. Nguyễn Minh Anh (Demo)',
-      roles: DEMO_PRESETS['Toàn quyền thử nghiệm'],
-    })
+  function navigateTo(page: string) {
+    const pageKey = page as PageKey
+    const isAllowedInWorkspace = (role: string) =>
+      getWorkspaceGroups([role]).some((group) => group.items.some((item) => item.key === pageKey))
+
+    if (isAllowedInWorkspace(activeWorkspace)) {
+      setActivePage(pageKey)
+      return
+    }
+
+    const matchingRole = session?.roles.find(isAllowedInWorkspace)
+    if (matchingRole) {
+      setActiveWorkspace(matchingRole)
+      setActivePage(pageKey)
+      return
+    }
+
     setActivePage('home')
   }
 
-  function navigateTo(page: string) {
-    setActivePage(page as PageKey)
-  }
-
   if (session) {
-    if (activePage === 'public-preview') {
-      return (
-        <PublicHomePage
-          onGoToLogin={() => setActivePage('home')}
-          isAuthenticatedView
-          onBackToWorkspace={() => setActivePage('home')}
-        />
-      )
-    }
-    const isDemo = session.accessToken === 'local-demo-token'
     return (
       <main className="app-shell">
         <header className="topbar">
           <a
             className="ute-brand-lockup topbar-brand"
             href="#home"
+            aria-label="Về trang tổng quan"
             onClick={(event) => {
               event.preventDefault()
               setActivePage('home')
@@ -174,18 +223,17 @@ export default function App() {
             </span>
           </a>
           <div className="account-menu">
-            {isDemo && (
+            {session.roles.length > 1 && (
               <select
-                className="demo-role-switcher"
-                aria-label="Chuyển góc nhìn vai trò Demo"
-                onChange={(e) => {
-                  const nextRoles = DEMO_PRESETS[e.target.value]
-                  if (nextRoles) setSession({ ...session, roles: nextRoles })
+                className="workspace-role-switcher"
+                aria-label="Chuyển không gian làm việc"
+                value={activeWorkspace}
+                onChange={(event) => {
+                  setActiveWorkspace(event.target.value)
+                  setActivePage('home')
                 }}
               >
-                {Object.keys(DEMO_PRESETS).map((label) => (
-                  <option key={label} value={label}>Demo: {label}</option>
-                ))}
+                {session.roles.map((role) => <option key={role} value={role}>{ROLE_LABELS[role] ?? role}</option>)}
               </select>
             )}
             <span className="account-name">{session.fullName}</span>
@@ -201,60 +249,17 @@ export default function App() {
           </div>
         </header>
         <div className="workspace">
-          <aside className="sidebar" aria-label="Điều hướng chính">
-            <p className="nav-label">TRANG CHỦ & ĐIỀU HÀNH</p>
-            <button className={`nav-item ${activePage === 'home' ? 'selected' : ''}`} onClick={() => setActivePage('home')}>
-              <span aria-hidden="true">⌂</span> Trang chủ quản lý
-            </button>
-            <button className={`nav-item ${activePage === 'notifications' ? 'selected' : ''}`} onClick={() => setActivePage('notifications')}>
-              <span aria-hidden="true">🔔</span> Thông báo & Nhắc việc
-            </button>
-            <p className="nav-label account-label">NGHIỆP VỤ NCKH</p>
-            <button className={`nav-item ${activePage === 'registration-periods' ? 'selected' : ''}`} onClick={() => setActivePage('registration-periods')}>
-              <span aria-hidden="true">◷</span> Đợt đăng ký (B1)
-            </button>
-            <button className={`nav-item ${activePage === 'projects' ? 'selected' : ''}`} onClick={() => setActivePage('projects')}>
-              <span aria-hidden="true">⌕</span> Đề tài NCKH
-            </button>
-            <button className={`nav-item ${activePage === 'documents' ? 'selected' : ''}`} onClick={() => setActivePage('documents')}>
-              <span aria-hidden="true">▤</span> Hồ sơ & Biểu mẫu
-            </button>
-            <button className={`nav-item ${activePage === 'councils' ? 'selected' : ''}`} onClick={() => setActivePage('councils')}>
-              <span aria-hidden="true">⚖</span> Hội đồng xét duyệt
-            </button>
-            <button className={`nav-item ${activePage === 'assessments' ? 'selected' : ''}`} onClick={() => setActivePage('assessments')}>
-              <span aria-hidden="true">✎</span> Phiếu chấm của tôi
-            </button>
-            <button className={`nav-item ${activePage === 'decisions' ? 'selected' : ''}`} onClick={() => setActivePage('decisions')}>
-              <span aria-hidden="true">§</span> Quyết định & Kinh phí
-            </button>
-            <button className={`nav-item ${activePage === 'contracts' ? 'selected' : ''}`} onClick={() => setActivePage('contracts')}>
-              <span aria-hidden="true">✒</span> Hợp đồng (BM22)
-            </button>
-            <button className={`nav-item ${activePage === 'progress' ? 'selected' : ''}`} onClick={() => setActivePage('progress')}>
-              <span aria-hidden="true">📈</span> Báo cáo tiến độ
-            </button>
-            <button className={`nav-item ${activePage === 'adjustments' ? 'selected' : ''}`} onClick={() => setActivePage('adjustments')}>
-              <span aria-hidden="true">⇄</span> Điều chỉnh & Gia hạn
-            </button>
-            <button className={`nav-item ${activePage === 'reports' ? 'selected' : ''}`} onClick={() => setActivePage('reports')}>
-              <span aria-hidden="true">📊</span> Thống kê & Nhật ký
-            </button>
-
-            <p className="nav-label account-label">DANH MỤC & HỆ THỐNG</p>
-            <button className={`nav-item ${activePage === 'departments' ? 'selected' : ''}`} onClick={() => setActivePage('departments')}>
-              <span aria-hidden="true">▦</span> Khoa / Đơn vị
-            </button>
-            {session.roles.includes('ADMIN') && (
-              <>
-                <button className={`nav-item ${activePage === 'users' ? 'selected' : ''}`} onClick={() => setActivePage('users')}>
-                  <span aria-hidden="true">♙</span> Người dùng
-                </button>
-                <button className={`nav-item ${activePage === 'configuration' ? 'selected' : ''}`} onClick={() => setActivePage('configuration')}>
-                  <span aria-hidden="true">⚙</span> Cấu hình hệ thống
-                </button>
-              </>
-            )}
+          <aside className="sidebar" aria-label="Điều hướng không gian làm việc">
+            {getWorkspaceGroups([activeWorkspace]).map((group) => (
+              <div className="nav-group" key={group.label}>
+                <p className="nav-label">{group.label}</p>
+                {group.items.map((item) => (
+                  <button key={item.key} className={`nav-item ${activePage === item.key ? 'selected' : ''}`} onClick={() => setActivePage(item.key)}>
+                    <span aria-hidden="true">{item.icon}</span> {item.label}
+                  </button>
+                ))}
+              </div>
+            ))}
 
             <div className="role-list" aria-label="Vai trò tài khoản">
               {session.roles.map((role) => (
@@ -268,9 +273,8 @@ export default function App() {
               <WorkspaceHomePage
                 token={session.accessToken}
                 fullName={session.fullName}
-                roles={session.roles}
+                roles={[activeWorkspace]}
                 onNavigate={navigateTo}
-                onOpenPublicPortal={() => setActivePage('public-preview')}
               />
             ) : activePage === 'notifications' ? (
               <NotificationPage token={session.accessToken} onNavigate={navigateTo} />
@@ -383,13 +387,6 @@ export default function App() {
               <span className="ute-brand-sys">HỆ THỐNG QUẢN LÝ ĐỀ TÀI NCKH</span>
             </div>
           </header>
-          <button
-            type="button"
-            className="ute-back-public-btn"
-            onClick={() => setGuestScreen('public-home')}
-          >
-            ← Trang chủ xem đề tài
-          </button>
         </div>
 
         <div className="ute-login-box">
@@ -473,7 +470,7 @@ export default function App() {
 
             {forgotNotice && (
               <p className="ute-info-box">
-                Liên hệ P.QLKH&HTQT hoặc Quản trị hệ thống để cấp lại mật khẩu. Để trải nghiệm ngay giao diện, dùng tài khoản <b>demo</b> / <b>demo</b>.
+                Liên hệ P.QLKH&HTQT hoặc Quản trị hệ thống để được hỗ trợ cấp lại mật khẩu.
               </p>
             )}
             {error && <p className="ute-login-error" role="alert">{error}</p>}
@@ -487,16 +484,6 @@ export default function App() {
             </button>
           </form>
 
-          <p className="ute-demo-tip">
-            Chưa tạo tài khoản trong MySQL?{' '}
-            <button
-              type="button"
-              className="ute-demo-fill"
-              onClick={enterOfflineDemo}
-            >
-              Mở chế độ Demo Offline
-            </button>
-          </p>
         </div>
 
         <footer className="ute-login-footer">

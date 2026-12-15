@@ -20,6 +20,19 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   LIQUIDATED_EARLY: 'Đã thanh lý sớm',
 }
 
+export const WORKFLOW_STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Bản nháp',
+  SUBMITTED: 'Đã nộp, chờ xử lý',
+  APPROVED: 'Đã duyệt',
+  REJECTED: 'Bị từ chối',
+  SUPERSEDED: 'Đã được thay thế',
+  ACTIVE: 'Đang hoạt động',
+  INACTIVE: 'Ngừng hoạt động',
+  PENDING: 'Đang chờ xử lý',
+  COMPLETED: 'Đã hoàn thành',
+  CANCELLED: 'Đã hủy',
+}
+
 export const ROLE_LABELS: Record<string, string> = {
   ADMIN: 'Quản trị hệ thống',
   QLKH: 'P. QLKH & HTQT',

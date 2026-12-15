@@ -6,6 +6,7 @@ import { getUserDirectory } from '../../users/api'
 import type { UserDirectoryItem } from '../../users/types'
 import { formatCurrency, MEMBER_ROLE_LABELS } from '../../../utils/labels'
 import type { ResearchProject } from '../../research-projects/types'
+import { useActionDialog } from '../../../components/ActionDialog'
 
 type Props = {
   token: string
@@ -17,6 +18,7 @@ type Props = {
 const EDITABLE_BY_PI = new Set(['DRAFT', 'LIST_APPROVED', 'PRELIMINARY_SUBMITTED', 'SELECTION_APPROVED'])
 
 export default function ProjectMembersPanel({ token, project, userId, roles }: Props) {
+  const actionDialog = useActionDialog()
   const [members, setMembers] = useState<ProjectMember[]>([])
   const [directory, setDirectory] = useState<UserDirectoryItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -115,7 +117,12 @@ export default function ProjectMembersPanel({ token, project, userId, roles }: P
   }
 
   async function handleRemove(m: ProjectMember) {
-    if (!window.confirm(`Xóa ${m.fullName} khỏi danh sách thành viên đề tài?`)) return
+    if (!(await actionDialog.confirm({
+      title: 'Xóa thành viên đề tài',
+      message: `Bạn có chắc muốn xóa ${m.fullName} khỏi danh sách thành viên đề tài?`,
+      confirmLabel: 'Xóa thành viên',
+      danger: true,
+    }))) return
     setError('')
     try {
       await removeProjectMember(token, project.id, m.id)
@@ -275,6 +282,7 @@ export default function ProjectMembersPanel({ token, project, userId, roles }: P
           </table>
         </div>
       )}
+      {actionDialog.dialog}
     </div>
   )
 }

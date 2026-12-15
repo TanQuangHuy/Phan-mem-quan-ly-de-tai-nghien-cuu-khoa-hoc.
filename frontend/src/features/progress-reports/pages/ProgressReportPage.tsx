@@ -4,11 +4,13 @@ import { getProjects } from '../../research-projects/api'
 import type { ResearchProject } from '../../research-projects/types'
 import { createProgressReport, getProgressReports, reviewProgressReport } from '../api'
 import type { ProgressFormType, ProgressReport, ProgressReportForm } from '../types'
-import { formatCurrency } from '../../../utils/labels'
+import { formatCurrency, WORKFLOW_STATUS_LABELS } from '../../../utils/labels'
+import { useActionDialog } from '../../../components/ActionDialog'
 
 type Props = { token: string; roles: string[]; userId: number }
 
 export default function ProgressReportPage({ token, roles, userId }: Props) {
+  const actionDialog = useActionDialog()
   const [reports, setReports] = useState<ProgressReport[]>([])
   const [projects, setProjects] = useState<ResearchProject[]>([])
   const [loading, setLoading] = useState(true)
@@ -81,10 +83,12 @@ export default function ProgressReportPage({ token, roles, userId }: Props) {
   }
 
   async function handleReview(item: ProgressReport, status: 'APPROVED' | 'REJECTED') {
-    const conclusion = window.prompt(
-      status === 'APPROVED' ? 'Kết luận xác nhận báo cáo tiến độ:' : 'Lý do yêu cầu bổ sung / từ chối báo cáo:',
-      status === 'APPROVED' ? 'Đề tài triển khai đảm bảo tiến độ và nội dung' : '',
-    )
+    const conclusion = await actionDialog.prompt({
+      title: status === 'APPROVED' ? 'Xác nhận báo cáo tiến độ' : 'Yêu cầu bổ sung báo cáo',
+      message: status === 'APPROVED' ? 'Nhập kết luận xem xét báo cáo BM09.' : 'Nêu rõ nội dung cần bổ sung hoặc lý do từ chối báo cáo BM09.',
+      initialValue: status === 'APPROVED' ? 'Đề tài triển khai đảm bảo tiến độ và nội dung' : '',
+      confirmLabel: status === 'APPROVED' ? 'Xác nhận' : 'Gửi yêu cầu',
+    })
     if (!conclusion?.trim()) return
     setError('')
     try {
@@ -224,7 +228,7 @@ export default function ProgressReportPage({ token, roles, userId }: Props) {
                   <td>{formatCurrency(r.spentAmount)}</td>
                   <td>
                     <span className={`type-chip ${r.status === 'APPROVED' ? 'open-chip' : r.status === 'REJECTED' ? 'danger-chip' : 'warn-chip'}`}>
-                      {r.status}
+                      {WORKFLOW_STATUS_LABELS[r.status] ?? r.status}
                     </span>
                   </td>
                   <td className="row-actions">
@@ -241,6 +245,7 @@ export default function ProgressReportPage({ token, roles, userId }: Props) {
           </table>
         </div>
       )}
+      {actionDialog.dialog}
     </section>
   )
 }

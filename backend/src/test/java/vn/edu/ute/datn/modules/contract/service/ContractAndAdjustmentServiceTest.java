@@ -33,6 +33,7 @@ import vn.edu.ute.datn.modules.adjustment.entity.AdjustmentType;
 import vn.edu.ute.datn.modules.adjustment.repository.AdjustmentRequestRepository;
 import vn.edu.ute.datn.modules.adjustment.service.AdjustmentService;
 import vn.edu.ute.datn.modules.audit.service.AuditService;
+import vn.edu.ute.datn.modules.configuration.entity.SystemConfiguration;
 import vn.edu.ute.datn.modules.configuration.repository.SystemConfigurationRepository;
 import vn.edu.ute.datn.modules.contract.dto.ContractRequest;
 import vn.edu.ute.datn.modules.contract.dto.ContractResponse;
@@ -65,7 +66,7 @@ class ContractAndAdjustmentServiceTest {
     @BeforeEach
     void setUp() {
         contractService = new ContractService(contracts, projects, periods, configurations, access, jdbc, audit, jsonMapper);
-        adjustmentService = new AdjustmentService(adjustments, projects, users, access, jdbc, audit, jsonMapper);
+        adjustmentService = new AdjustmentService(adjustments, projects, users, configurations, access, jdbc, audit, jsonMapper);
     }
 
     @Test
@@ -128,10 +129,14 @@ class ContractAndAdjustmentServiceTest {
         project.initialize("NCKH-2026-0010", "Đề tài Xây dựng", "Xây dựng", ResearchType.UNG_DUNG, 12,
                 new BigDecimal("35000000"), 1L, "XD", 15L, null, null, null, null, null, null);
         ReflectionTestUtils.setField(project, "id", 10L);
-        project.recordContractDates(LocalDate.of(2026, 1, 1), LocalDate.of(2027, 1, 1));
+        LocalDate start = LocalDate.now().minusMonths(2);
+        LocalDate initialEnd = start.plusMonths(12);
+        project.recordContractDates(start, initialEnd);
         project.transitionTo(ProjectStatus.IN_PROGRESS);
 
         when(access.requireProject(10L)).thenReturn(project);
+        when(configurations.findById("so_thang_toi_da_de_nghi_gia_han"))
+                .thenReturn(Optional.of(new SystemConfiguration("so_thang_toi_da_de_nghi_gia_han", "6", null)));
         when(adjustments.saveAndFlush(any(AdjustmentRequest.class))).thenAnswer(inv -> {
             AdjustmentRequest r = inv.getArgument(0);
             ReflectionTestUtils.setField(r, "id", 55L);
@@ -147,7 +152,7 @@ class ContractAndAdjustmentServiceTest {
 
         // BR-09: Must NOT auto-extend upon submission
         assertThat(project.getExtensionMonths()).isZero();
-        assertThat(project.getEndDate()).isEqualTo(LocalDate.of(2027, 1, 1));
+        assertThat(project.getEndDate()).isEqualTo(initialEnd);
 
         AdjustmentRequest savedReq = new AdjustmentRequest();
         savedReq.initialize(10L, 15L, AdjustmentType.GIA_HAN, "Xin gia hạn", "Thời tiết", 3, null);
@@ -157,6 +162,27 @@ class ContractAndAdjustmentServiceTest {
         adjustmentService.review(55L, new AdjustmentReviewRequest(AdjustmentStatus.APPROVED, "BGH đồng ý gia hạn 3 tháng", null), 2L, "127.0.0.1");
 
         assertThat(project.getExtensionMonths()).isEqualTo(3);
-        assertThat(project.getEndDate()).isEqualTo(LocalDate.of(2027, 4, 1));
+        assertThat(project.getEndDate()).isEqualTo(initialEnd.plusMonths(3));
+    }
+
+    @Test
+    void extensionRequestSubmittedAfterSixMonthsWindowShouldBeRejected() {
+        ResearchProject project = new ResearchProject();
+        project.initialize("NCKH-2026-0011", "Đề tài Điện", "Điện", ResearchType.UNG_DUNG, 12,
+                new BigDecimal("30000000"), 1L, "DIEN", 15L, null, null, null, null, null, null);
+        ReflectionTestUtils.setField(project, "id", 11L);
+        LocalDate start = LocalDate.now().minusMonths(7);
+        project.recordContractDates(start, start.plusMonths(12));
+        project.transitionTo(ProjectStatus.IN_PROGRESS);
+
+        when(access.requireProject(11L)).thenReturn(project);
+        when(configurations.findById("so_thang_toi_da_de_nghi_gia_han"))
+                .thenReturn(Optional.of(new SystemConfiguration("so_thang_toi_da_de_nghi_gia_han", "6", null)));
+
+        assertThatThrownBy(() -> adjustmentService.create(
+                new AdjustmentCreateRequest(11L, AdjustmentType.GIA_HAN, "Xin gia hạn muộn", "Chậm thiết bị", 3, null),
+                15L, "127.0.0.1"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("6 tháng");
     }
 }

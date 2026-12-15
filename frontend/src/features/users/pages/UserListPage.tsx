@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import axios from 'axios'
 import { getUsers, saveUser } from '../api'
 import { systemRoles, type UserAccount, type UserForm, type SystemRole } from '../types'
+import Pagination, { usePagination } from '../../../components/Pagination'
 
 type Props = { token: string }
 const empty: UserForm = { username: '', fullName: '', email: '', phone: '', departmentCode: '', degree: '', academicTitle: '', birthYear: null, workplace: '', expertise: '', contactAddress: '', external: false, status: 'ACTIVE', roles: [], password: '' }
@@ -14,6 +15,7 @@ export default function UserListPage({ token }: Props) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
+  const userPage = usePagination(items)
 
   async function reload() { setItems(await getUsers(token)) }
   useEffect(() => {
@@ -82,7 +84,7 @@ export default function UserListPage({ token }: Props) {
     {loading && <p className="state-message" role="status">Đang tải người dùng…</p>}
     {!loading && !error && items.length === 0 && <p className="state-message">Chưa có tài khoản.</p>}
     {!loading && items.length > 0 && <div className="table-wrap"><table><thead><tr><th>Người dùng</th><th>Đơn vị</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead>
-      <tbody>{items.map((user) => <tr key={user.id}><td><strong>{user.fullName}</strong><small className="table-subline">{user.username} · {user.email}</small></td><td>{user.departmentCode ?? '—'}</td><td>{user.roles.join(', ') || '—'}</td><td><span className={`type-chip ${user.status === 'ACTIVE' ? 'open-chip' : ''}`}>{user.status === 'ACTIVE' ? 'Hoạt động' : 'Ngừng'}</span></td><td className="action-cell"><button className="edit-button" onClick={() => edit(user)}>Sửa</button></td></tr>)}</tbody>
-    </table></div>}
+      <tbody>{userPage.paginatedItems.map((user) => <tr key={user.id}><td><strong>{user.fullName}</strong><small className="table-subline">{user.username} · {user.email}</small></td><td>{user.departmentCode ?? '—'}</td><td>{user.roles.join(', ') || '—'}</td><td><span className={`type-chip ${user.status === 'ACTIVE' ? 'open-chip' : ''}`}>{user.status === 'ACTIVE' ? 'Hoạt động' : 'Ngừng'}</span></td><td className="action-cell"><button className="edit-button" onClick={() => edit(user)}>Sửa</button></td></tr>)}</tbody>
+    </table><Pagination page={userPage.page} pageSize={userPage.pageSize} totalItems={items.length} onPageChange={userPage.setPage} onPageSizeChange={userPage.setPageSize} /></div>}
   </section>
 }

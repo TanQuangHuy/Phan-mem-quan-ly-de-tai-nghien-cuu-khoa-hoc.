@@ -5,10 +5,12 @@ import type { ResearchProject } from '../../research-projects/types'
 import { cancelOverdueContract, getContracts, liquidateContract, saveContract, signContract } from '../api'
 import type { ContractForm, ProjectContract } from '../types'
 import { formatCurrency } from '../../../utils/labels'
+import { useActionDialog } from '../../../components/ActionDialog'
 
 type Props = { token: string; roles: string[]; userId: number }
 
 export default function ContractListPage({ token, roles, userId }: Props) {
+  const actionDialog = useActionDialog()
   const [contracts, setContracts] = useState<ProjectContract[]>([])
   const [projects, setProjects] = useState<ResearchProject[]>([])
   const [loading, setLoading] = useState(true)
@@ -100,7 +102,12 @@ export default function ContractListPage({ token, roles, userId }: Props) {
   }
 
   async function handleSign(c: ProjectContract) {
-    const note = window.prompt(`Xác nhận ký Hợp đồng ${c.contractNumber} (BM22):`, 'Đã thống nhất nội dung và ký hợp đồng thực hiện đề tài')
+    const note = await actionDialog.prompt({
+      title: 'Xác nhận ký hợp đồng',
+      message: `Nhập ghi chú ký Hợp đồng ${c.contractNumber} (BM22).`,
+      initialValue: 'Đã thống nhất nội dung và ký hợp đồng thực hiện đề tài',
+      confirmLabel: 'Xác nhận ký',
+    })
     if (note === null) return
     setError('')
     try {
@@ -112,7 +119,11 @@ export default function ContractListPage({ token, roles, userId }: Props) {
   }
 
   async function handleCancelOverdue(c: ProjectContract) {
-    const reason = window.prompt(`Nhập căn cứ hủy đề tài do quá hạn ký hợp đồng ${c.contractNumber} (BR-07):`)
+    const reason = await actionDialog.prompt({
+      title: 'Hủy đề tài do quá hạn ký hợp đồng',
+      message: `Nhập căn cứ hủy theo BR-07 cho hợp đồng ${c.contractNumber}.`,
+      confirmLabel: 'Xác nhận hủy',
+    })
     if (!reason?.trim()) return
     setError('')
     try {
@@ -124,7 +135,11 @@ export default function ContractListPage({ token, roles, userId }: Props) {
   }
 
   async function handleLiquidate(c: ProjectContract) {
-    const reason = window.prompt(`Ghi chú thanh lý hợp đồng ${c.contractNumber}:`)
+    const reason = await actionDialog.prompt({
+      title: 'Thanh lý hợp đồng',
+      message: `Nhập ghi chú thanh lý hợp đồng ${c.contractNumber}.`,
+      confirmLabel: 'Thanh lý',
+    })
     if (!reason?.trim()) return
     setError('')
     try {
@@ -154,7 +169,7 @@ export default function ContractListPage({ token, roles, userId }: Props) {
       </div>
 
       {canCreate && eligibleProjects.length === 0 && (
-        <p className="notice">Chỉ các đề tài đã tuyển chọn (SELECTION_APPROVED) và có Quyết định giao nhiệm vụ (BM21) mới lập hợp đồng mới.</p>
+        <p className="notice">Chỉ đề tài đã được tuyển chọn và có Quyết định giao nhiệm vụ (BM21) mới được lập hợp đồng.</p>
       )}
       {error && <p className="error state-message" role="alert">{error}</p>}
 
@@ -297,6 +312,7 @@ export default function ContractListPage({ token, roles, userId }: Props) {
           </table>
         </div>
       )}
+      {actionDialog.dialog}
     </section>
   )
 }

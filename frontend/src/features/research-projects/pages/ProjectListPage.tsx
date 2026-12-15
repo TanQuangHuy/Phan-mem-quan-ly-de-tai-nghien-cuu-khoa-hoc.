@@ -5,6 +5,12 @@ import type { Department } from '../../departments/types'
 import { getRegistrationPeriods } from '../../registration-periods/api'
 import type { RegistrationPeriod } from '../../registration-periods/types'
 import ProjectMembersPanel from '../../project-members/components/ProjectMembersPanel'
+import {
+  extractBm24BudgetItems,
+  sumBm24Budget,
+  type Bm24BudgetItem,
+} from '../bm24Budget'
+import Bm24BudgetTableEditor from '../components/Bm24BudgetTableEditor'
 import ProjectStatusBadge from '../components/ProjectStatusBadge'
 import {
   archiveProject,
@@ -23,6 +29,9 @@ import {
 } from '../api'
 import type { ProjectForm, ProjectHistoryEntry, ProjectStatus, ResearchProject, ResearchType } from '../types'
 import { formatCurrency, GRADE_LABELS, PROJECT_STATUS_LABELS } from '../../../utils/labels'
+import { openBm03DepartmentListPrint, openOfficialFormPrint } from '../../../utils/officialFormPrinter'
+import Pagination, { usePagination } from '../../../components/Pagination'
+import { useActionDialog } from '../../../components/ActionDialog'
 
 type Props = {
   token: string
@@ -48,6 +57,7 @@ const blankForm: ProjectForm = {
 }
 
 export default function ProjectListPage({ token, roles, userId, onNavigate }: Props) {
+  const actionDialog = useActionDialog()
   const [projects, setProjects] = useState<ResearchProject[]>([])
   const [periods, setPeriods] = useState<RegistrationPeriod[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
@@ -69,10 +79,11 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
   const [bm24Content, setBm24Content] = useState('')
   const [bm24Results, setBm24Results] = useState('')
   const [bm24Impact, setBm24Impact] = useState('')
-  const [bm24Json, setBm24Json] = useState('')
+  const [bm24BudgetItems, setBm24BudgetItems] = useState<Bm24BudgetItem[]>(() => extractBm24BudgetItems(null, 30000000))
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [deptFilter, setDeptFilter] = useState('ALL')
+  const [periodFilter, setPeriodFilter] = useState<string>('ALL')
 
   const canCreate = roles.includes('GIANG_VIEN') || roles.includes('SINH_VIEN')
   const selectablePeriods = editingId ? periods : periods.filter((item) => item.open)
@@ -82,8 +93,10 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
     const matchesSearch = text.includes(search.toLocaleLowerCase())
     const matchesStatus = statusFilter === 'ALL' || project.status === statusFilter
     const matchesDept = deptFilter === 'ALL' || project.departmentCode === deptFilter
-    return matchesSearch && matchesStatus && matchesDept
+    const matchesPeriod = periodFilter === 'ALL' || String(project.registrationPeriodId) === periodFilter
+    return matchesSearch && matchesStatus && matchesDept && matchesPeriod
   })
+  const projectPage = usePagination(visibleProjects)
 
   async function reload(keepSelectedId?: number) {
     const fresh = await getProjects(token)
@@ -123,14 +136,15 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
     setSelectedProject(project)
     setDetailTab(initialTab)
     setBm24Type(project.researchType ?? 'UNG_DUNG')
-    setBm24Budget(project.proposedBudget)
+    const initItems = extractBm24BudgetItems(project.proposalDetails, project.proposedBudget)
+    setBm24BudgetItems(initItems)
+    setBm24Budget(sumBm24Budget(initItems))
     setBm24Duration(project.durationMonths)
     setBm24Urgency(project.urgency ?? '')
     setBm24Objectives(project.objectives ?? '')
     setBm24Content(project.mainContent ?? '')
     setBm24Results(project.expectedResults ?? '')
     setBm24Impact(project.expectedImpact ?? '')
-    setBm24Json(project.proposalDetails ? JSON.stringify(project.proposalDetails, null, 2) : '')
     getProjectHistory(token, project.id).then(setHistory).catch(() => setHistory([]))
   }
 
@@ -212,14 +226,14 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
   async function handleBm24Submit(e: FormEvent) {
     e.preventDefault()
     if (!selectedProject) return
-    let parsed: Record<string, unknown> | null = null
-    if (bm24Json.trim()) {
-      try {
-        parsed = JSON.parse(bm24Json) as Record<string, unknown>
-      } catch {
-        setError('Nội dung chi tiết thuyết minh JSON không hợp lệ.')
-        return
-      }
+    const existingDetails =
+      selectedProject.proposalDetails && typeof selectedProject.proposalDetails === 'object'
+        ? selectedProject.proposalDetails
+        : {}
+    const totalFrom10Items = sumBm24Budget(bm24BudgetItems)
+    const mergedDetails: Record<string, unknown> = {
+      ...existingDetails,
+      du_toan_kinh_phi_10_khoan: bm24BudgetItems,
     }
     await runAction(
       selectedProject.id,
@@ -227,18 +241,51 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
         await submitProjectDescription(token, selectedProject.id, {
           researchType: bm24Type,
           durationMonths: bm24Duration,
-          proposedBudget: bm24Budget,
+          proposedBudget: totalFrom10Items,
           urgency: bm24Urgency,
           objectives: bm24Objectives,
           mainContent: bm24Content,
           expectedResults: bm24Results,
           expectedImpact: bm24Impact,
-          proposalDetails: parsed,
+          proposalDetails: mergedDetails,
         })
         setDetailTab('info')
       },
       'Không nộp được thuyết minh đề tài BM24.',
     )
+  }
+
+  function handleExportBm03() {
+    const chosenPeriod = periodFilter === 'ALL' ? null : periods.find((p) => String(p.id) === periodFilter) ?? null
+    const chosenDept = deptFilter === 'ALL' ? null : departments.find((d) => d.code === deptFilter) ?? null
+    // Theo Bước 2 QT.01-KHCN: Danh mục BM.03 tổng hợp các đề tài đã nộp (không tính bản nháp cá nhân DRAFT, trừ khi người dùng đang cố tình lọc riêng trạng thái DRAFT)
+    const candidates =
+      statusFilter === 'DRAFT' ? visibleProjects : visibleProjects.filter((p) => p.status !== 'DRAFT')
+    openBm03DepartmentListPrint({
+      projects: candidates,
+      period: chosenPeriod,
+      department: chosenDept,
+    })
+  }
+
+  function handlePrintProjectBm24(proj: ResearchProject, draftItems?: Bm24BudgetItem[]) {
+    const items = draftItems ?? extractBm24BudgetItems(proj.proposalDetails, proj.proposedBudget)
+    openOfficialFormPrint({
+      formCode: 'BM24',
+      fullCode: 'BM.24-QT.01-KHCN',
+      formTitle: 'THUYẾT MINH ĐỀ TÀI KHOA HỌC VÀ CÔNG NGHỆ CẤP TRƯỜNG',
+      project: proj,
+      bm24BudgetItems: items,
+      content: {
+        co_quan_chu_tri: 'Trường Đại học Sư phạm Kỹ thuật – Đại học Đà Nẵng',
+        loai_nghien_cuu: draftItems ? bm24Type : (proj.researchType ?? 'UNG_DUNG'),
+        tinh_cap_thiet: draftItems ? bm24Urgency : proj.urgency,
+        muc_tieu: draftItems ? bm24Objectives : proj.objectives,
+        noi_dung_chinh: draftItems ? bm24Content : proj.mainContent,
+        ket_qua_du_kien: draftItems ? bm24Results : proj.expectedResults,
+        hieu_qua_du_kien: draftItems ? bm24Impact : proj.expectedImpact,
+      },
+    })
   }
 
   return (
@@ -376,6 +423,17 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Mã đề tài, tên, lĩnh vực, chủ nhiệm…" />
         </label>
         <label>
+          Đợt đăng ký
+          <select value={periodFilter} onChange={(e) => setPeriodFilter(e.target.value)}>
+            <option value="ALL">Tất cả đợt đăng ký</option>
+            {periods.map((per) => (
+              <option key={per.id} value={String(per.id)}>
+                {per.name} ({per.academicYear})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
           Trạng thái
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="ALL">Tất cả trạng thái</option>
@@ -385,7 +443,7 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
           </select>
         </label>
         <label>
-          Đơn vị
+          Đơn vị / Khoa
           <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
             <option value="ALL">Tất cả đơn vị</option>
             {departments.map((d) => (
@@ -393,6 +451,15 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
             ))}
           </select>
         </label>
+        <button
+          type="button"
+          className="edit-button"
+          style={{ marginBottom: 2, whiteSpace: 'nowrap' }}
+          onClick={handleExportBm03}
+          title="Xuất bảng tổng hợp Danh mục đề tài KH&CN cấp Trường chuẩn BM.03-QT.01-KHCN (Khổ A4 Ngang)"
+        >
+          Xuất Danh mục BM.03 (A4 Ngang)
+        </button>
       </div>
 
       {selectedProject && (
@@ -451,8 +518,8 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
               <button
                 type="button"
                 className="edit-button"
-                onClick={() => {
-                  const reason = window.prompt('Nhập nội dung yêu cầu chủ nhiệm chỉnh sửa phiếu đề xuất:')
+                onClick={async () => {
+                  const reason = await actionDialog.prompt({ title: 'Yêu cầu chỉnh sửa đề xuất', message: 'Nhập nội dung cần chủ nhiệm chỉnh sửa trong phiếu đề xuất BM01.', confirmLabel: 'Gửi yêu cầu' })
                   if (reason?.trim()) {
                     void runAction(selectedProject.id, () => returnProjectProposal(token, selectedProject.id, reason.trim()), 'Không trả lại được hồ sơ.')
                   }
@@ -466,8 +533,8 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
               <button
                 type="button"
                 className="add-button"
-                onClick={() => {
-                  const reason = window.prompt('Ghi nhận kết quả kiểm tra thông tin và cân đối kinh phí (Bước 3):', 'Hồ sơ hợp lệ, đủ điều kiện đưa ra HĐ xác định danh mục')
+                onClick={async () => {
+                  const reason = await actionDialog.prompt({ title: 'Xác nhận kiểm tra đề xuất', message: 'Ghi nhận kết quả kiểm tra thông tin và cân đối kinh phí (Bước 3).', initialValue: 'Hồ sơ hợp lệ, đủ điều kiện đưa ra HĐ xác định danh mục', confirmLabel: 'Xác nhận đạt kiểm tra' })
                   if (reason?.trim()) {
                     void runAction(selectedProject.id, () => screenProject(token, selectedProject.id, reason.trim()), 'Không xác nhận được bước kiểm tra.')
                   }
@@ -499,8 +566,8 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
               <button
                 type="button"
                 className="add-button"
-                onClick={() => {
-                  const reason = window.prompt('Ghi chú nộp hồ sơ đề nghị nghiệm thu (yêu cầu đã nộp BM11 và BM25 ở mục Hồ sơ biểu mẫu):', 'Đã hoàn thành nội dung nghiên cứu, nộp đủ BM11 và BM25')
+                  onClick={async () => {
+                  const reason = await actionDialog.prompt({ title: 'Gửi đề nghị nghiệm thu', message: 'Xác nhận đã nộp BM11 và BM25 trong mục Hồ sơ & Biểu mẫu. Ghi chú gửi hội đồng:', initialValue: 'Đã hoàn thành nội dung nghiên cứu, nộp đủ BM11 và BM25', confirmLabel: 'Gửi đề nghị' })
                   if (reason?.trim()) {
                     void runAction(selectedProject.id, () => requestProjectAcceptance(token, selectedProject.id, reason.trim()), 'Không gửi được đề nghị nghiệm thu.')
                   }
@@ -514,8 +581,8 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
               <button
                 type="button"
                 className="edit-button"
-                onClick={() => {
-                  const reason = window.prompt('Nội dung yêu cầu chủ nhiệm chỉnh sửa sau nghiệm thu (Bước 12):')
+                onClick={async () => {
+                  const reason = await actionDialog.prompt({ title: 'Yêu cầu hoàn thiện sau nghiệm thu', message: 'Nhập nội dung cần chủ nhiệm chỉnh sửa theo kết luận hội đồng (Bước 12).', confirmLabel: 'Gửi yêu cầu' })
                   if (reason?.trim()) {
                     void runAction(selectedProject.id, () => requireProjectRevision(token, selectedProject.id, reason.trim()), 'Không chuyển được trạng thái chỉnh sửa.')
                   }
@@ -531,10 +598,10 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
                 <button
                   type="button"
                   className="add-button"
-                  onClick={() => {
-                    const cert = window.prompt('Nhập số Giấy xác nhận hoàn thành đề tài (BM20):', `KH-${new Date().getFullYear()}-${String(selectedProject.id).padStart(3, '0')}`)
+                  onClick={async () => {
+                    const cert = await actionDialog.prompt({ title: 'Cấp giấy xác nhận hoàn thành BM20', message: 'Nhập số giấy xác nhận hoàn thành đề tài.', initialValue: `KH-${new Date().getFullYear()}-${String(selectedProject.id).padStart(3, '0')}`, confirmLabel: 'Tiếp tục' })
                     if (!cert?.trim()) return
-                    const note = window.prompt('Ghi chú bàn giao sản phẩm và thanh lý hợp đồng (yêu cầu đã có BM12):', 'Đã tiếp nhận sản phẩm bàn giao và hoàn tất hồ sơ nghiệm thu')
+                    const note = await actionDialog.prompt({ title: 'Xác nhận bàn giao sản phẩm', message: 'Xác nhận đã có BM12; nhập ghi chú bàn giao sản phẩm và thanh lý hợp đồng.', initialValue: 'Đã tiếp nhận sản phẩm bàn giao và hoàn tất hồ sơ nghiệm thu', confirmLabel: 'Xác nhận bàn giao' })
                     if (!note?.trim()) return
                     void runAction(selectedProject.id, () => confirmProjectHandover(token, selectedProject.id, cert.trim(), note.trim()), 'Không xác nhận được bàn giao.')
                   }}
@@ -549,8 +616,8 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
                 <button
                   type="button"
                   className="add-button"
-                  onClick={() => {
-                    const reason = window.prompt('Ghi nhận hoàn tất quyết toán kinh phí tại P.KH-TC (Bước 13):', 'Đã đối chiếu chứng từ tạm ứng và hoàn tất quyết toán kinh phí')
+                  onClick={async () => {
+                    const reason = await actionDialog.prompt({ title: 'Xác nhận quyết toán kinh phí', message: 'Ghi nhận kết quả quyết toán tại P. Kế hoạch – Tài chính (Bước 13).', initialValue: 'Đã đối chiếu chứng từ tạm ứng và hoàn tất quyết toán kinh phí', confirmLabel: 'Xác nhận quyết toán' })
                     if (reason?.trim()) {
                       void runAction(selectedProject.id, () => settleProjectFinance(token, selectedProject.id, reason.trim()), 'Không xác nhận được quyết toán.')
                     }
@@ -566,8 +633,8 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
                 <button
                   type="button"
                   className="add-button"
-                  onClick={() => {
-                    const reason = window.prompt('Ghi nhận nơi lưu trữ và đóng hồ sơ đề tài (Bước 14):', 'Đã kiểm đếm đủ danh mục biểu mẫu và lưu kho P.QLKH&HTQT')
+                  onClick={async () => {
+                    const reason = await actionDialog.prompt({ title: 'Đóng hồ sơ và lưu trữ', message: 'Ghi nhận nơi lưu trữ và xác nhận đã kiểm đếm hồ sơ đề tài (Bước 14).', initialValue: 'Đã kiểm đếm đủ danh mục biểu mẫu và lưu kho P.QLKH&HTQT', confirmLabel: 'Đóng hồ sơ' })
                     if (reason?.trim()) {
                       void runAction(selectedProject.id, () => archiveProject(token, selectedProject.id, reason.trim()), 'Không đóng được hồ sơ lưu trữ.')
                     }
@@ -582,6 +649,9 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
                 Mở Hồ sơ tài liệu / Biểu mẫu →
               </button>
             )}
+            <button type="button" className="edit-button" onClick={() => handlePrintProjectBm24(selectedProject)}>
+              In Thuyết minh BM.24 (A4)
+            </button>
           </div>
 
           <div className="tab-bar">
@@ -645,8 +715,8 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
                   <input type="number" min="1" value={bm24Duration} onChange={(e) => setBm24Duration(Number(e.target.value))} required />
                 </label>
                 <label>
-                  Tổng dự toán kinh phí (VNĐ)
-                  <input type="number" min="0" value={bm24Budget} onChange={(e) => setBm24Budget(Number(e.target.value))} required />
+                  Tổng dự toán kinh phí tự cộng từ 10 khoản (VNĐ)
+                  <input type="text" readOnly value={formatCurrency(bm24Budget)} />
                 </label>
                 <label className="wide-field">
                   Tính cấp thiết & Tổng quan tình hình nghiên cứu
@@ -668,12 +738,23 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
                   Hiệu quả & phương thức chuyển giao kết quả
                   <textarea value={bm24Impact} onChange={(e) => setBm24Impact(e.target.value)} />
                 </label>
-                <label className="wide-field">
-                  Dự toán chi tiết các khoản mục BM24 (JSON tùy chọn)
-                  <textarea className="json-input" value={bm24Json} onChange={(e) => setBm24Json(e.target.value)} placeholder='{"phuong_phap":"Thực nghiệm","dia_chi_ung_dung":"Trường ĐHSPKT"}' />
-                </label>
+                <Bm24BudgetTableEditor
+                  items={bm24BudgetItems}
+                  suggestedTotal={selectedProject.proposedBudget || 30000000}
+                  onChange={(nextItems, totalVnd) => {
+                    setBm24BudgetItems(nextItems)
+                    setBm24Budget(totalVnd)
+                  }}
+                />
               </div>
               <div className="form-actions">
+                <button
+                  type="button"
+                  className="edit-button"
+                  onClick={() => handlePrintProjectBm24(selectedProject, bm24BudgetItems)}
+                >
+                  Xem trước / In BM.24 (A4)
+                </button>
                 <button type="submit">Lưu & Nộp thuyết minh BM24</button>
               </div>
             </form>
@@ -722,7 +803,7 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
               </tr>
             </thead>
             <tbody>
-              {visibleProjects.map((project) => (
+              {projectPage.paginatedItems.map((project) => (
                 <tr key={project.id}>
                   <td>
                     <strong className="code-cell">{project.code}</strong>
@@ -748,8 +829,10 @@ export default function ProjectListPage({ token, roles, userId, onNavigate }: Pr
               ))}
             </tbody>
           </table>
+          <Pagination page={projectPage.page} pageSize={projectPage.pageSize} totalItems={visibleProjects.length} onPageChange={projectPage.setPage} onPageSizeChange={projectPage.setPageSize} />
         </div>
       )}
+      {actionDialog.dialog}
     </section>
   )
 }

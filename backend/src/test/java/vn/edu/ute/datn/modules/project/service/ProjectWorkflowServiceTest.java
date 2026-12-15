@@ -26,6 +26,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 import vn.edu.ute.datn.modules.audit.service.AuditService;
+import vn.edu.ute.datn.modules.project.dto.ProjectDescriptionRequest;
 import vn.edu.ute.datn.modules.project.dto.ProjectResponse;
 import vn.edu.ute.datn.modules.project.dto.ScreeningRequest;
 import vn.edu.ute.datn.modules.project.entity.AcceptanceGrade;
@@ -128,5 +129,26 @@ class ProjectWorkflowServiceTest {
         assertThat(archived.financiallySettled()).isTrue();
         assertThat(archived.archived()).isTrue();
         assertThat(archived.status()).isEqualTo(ProjectStatus.COMPLETED);
+    }
+
+    @Test
+    void submitDescriptionRejectsMismatchedBm24TenItemBudgetSum() {
+        ResearchProject project = sampleProject(ResearchType.UNG_DUNG, ProjectStatus.LIST_APPROVED);
+        when(access.requireProject(1L)).thenReturn(project);
+        JsonMapper mapper = JsonMapper.builder().build();
+        var mismatchedDetails = mapper.readTree("""
+                {"du_toan_kinh_phi_10_khoan":[
+                  {"stt":1,"khoan_muc":"Công lao động","kinh_phi_vnd":20000000},
+                  {"stt":2,"khoan_muc":"Nguyên vật liệu","kinh_phi_vnd":10000000}
+                ]}
+                """);
+
+        assertThatThrownBy(() -> service.submitDescription(
+                1L,
+                new ProjectDescriptionRequest(ResearchType.UNG_DUNG, 12, new BigDecimal("45000000"),
+                        "Cấp thiết", "Mục tiêu", "Nội dung", "Kết quả", "Hiệu quả", mismatchedDetails),
+                10L, "127.0.0.1"))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("10 khoản mục BM.24");
     }
 }

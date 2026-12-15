@@ -28,9 +28,17 @@ public interface ResearchProjectRepository extends JpaRepository<ResearchProject
             """, nativeQuery = true)
     List<ResearchProject> findVisibleToDepartmentManager(@Param("userId") Long userId, @Param("departmentCode") String departmentCode);
 
-    @Query(value = "select exists(select 1 from thanh_vien_de_tai where id_de_tai = :projectId and id_nguoi_dung = :userId)", nativeQuery = true)
-    boolean isProjectMember(@Param("projectId") Long projectId, @Param("userId") Long userId);
+    @Query(value = "select count(*) from thanh_vien_de_tai where id_de_tai = :projectId and id_nguoi_dung = :userId", nativeQuery = true)
+    long countProjectMember(@Param("projectId") Long projectId, @Param("userId") Long userId);
 
-    @Query(value = "select exists(select 1 from thanh_vien_hoi_dong where id_de_tai = :projectId and id_nguoi_dung = :userId)", nativeQuery = true)
-    boolean isAssignedCouncilEvaluator(@Param("projectId") Long projectId, @Param("userId") Long userId);
+    @Query(value = "select count(*) from thanh_vien_hoi_dong where id_de_tai = :projectId and id_nguoi_dung = :userId", nativeQuery = true)
+    long countAssignedCouncilEvaluator(@Param("projectId") Long projectId, @Param("userId") Long userId);
+
+    default boolean isProjectMember(Long projectId, Long userId) {
+        return countProjectMember(projectId, userId) > 0;
+    }
+
+    default boolean isAssignedCouncilEvaluator(Long projectId, Long userId) {
+        return countAssignedCouncilEvaluator(projectId, userId) > 0;
+    }
 }

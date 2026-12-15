@@ -14,7 +14,6 @@ type Props = {
   fullName: string
   roles: string[]
   onNavigate: (page: string) => void
-  onOpenPublicPortal: () => void
 }
 
 type FeatureCard = {
@@ -33,7 +32,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Bước 1',
     title: 'Đợt đăng ký đề tài',
     desc: 'Xem thông báo kế hoạch KH&CN, đóng/mở đợt và định mức quỹ kinh phí phân bổ.',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH'].includes(role)),
   },
   {
     key: 'projects',
@@ -41,7 +40,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Bước 1–14',
     title: 'Quản lý Đề tài NCKH',
     desc: 'Tạo đề xuất BM01, nộp thuyết minh BM24, sơ loại, triển khai, nghiệm thu, quyết toán & lưu trữ.',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH', 'BGH', 'KH_TC', 'BCN_KHOA', 'GIANG_VIEN', 'CHU_NHIEM', 'THANH_VIEN', 'SINH_VIEN'].includes(role)),
   },
   {
     key: 'documents',
@@ -49,7 +48,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: '25 Biểu mẫu',
     title: 'Hồ sơ & Kho biểu mẫu',
     desc: 'Quản lý phiên bản biểu mẫu BM01–BM25, tải tệp đính kèm, duyệt hồ sơ và tra cứu kho lưu trữ.',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH', 'BCN_KHOA', 'HOI_DONG', 'GIANG_VIEN', 'CHU_NHIEM', 'THANH_VIEN', 'SINH_VIEN'].includes(role)),
   },
   {
     key: 'councils',
@@ -57,7 +56,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Bước 4, 5, 11, 12',
     title: 'Hội đồng & Biên bản',
     desc: 'Thành lập hội đồng danh mục, tuyển chọn, nghiệm thu, thanh lý và chốt biên bản BM05/07/16/19.',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH', 'BCN_KHOA', 'HOI_DONG'].includes(role)),
   },
   {
     key: 'assessments',
@@ -65,7 +64,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Hội đồng chấm',
     title: 'Phiếu chấm của tôi',
     desc: 'Chấm điểm trực tuyến theo bộ tiêu chí động BM04, BM06, BM14, BM15, BM18 được phân công.',
-    visible: (r) => r.includes('HOI_DONG') || r.includes('GIANG_VIEN') || r.includes('QLKH'),
+    visible: (r) => r.includes('HOI_DONG'),
   },
   {
     key: 'decisions',
@@ -73,7 +72,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Bước 6',
     title: 'Quyết định & Kinh phí',
     desc: 'Ban hành quyết định giao nhiệm vụ (BM21), quyết định thành lập hội đồng và cấp kinh phí.',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH', 'BGH', 'KH_TC'].includes(role)),
   },
   {
     key: 'contracts',
@@ -81,7 +80,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Bước 7',
     title: 'Hợp đồng & Tạm ứng',
     desc: 'Lập và ký hợp đồng thực hiện đề tài (BM22), theo dõi tạm ứng, số dư còn lại và thanh lý.',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH', 'KH_TC', 'GIANG_VIEN', 'CHU_NHIEM', 'THANH_VIEN'].includes(role)),
   },
   {
     key: 'progress',
@@ -89,7 +88,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Bước 9',
     title: 'Báo cáo tiến độ',
     desc: 'Nộp báo cáo tình hình thực hiện (BM09) và lập biên bản đoàn kiểm tra định kỳ (BM10).',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH', 'BCN_KHOA', 'GIANG_VIEN', 'CHU_NHIEM', 'THANH_VIEN'].includes(role)),
   },
   {
     key: 'adjustments',
@@ -97,7 +96,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Bước 8–9',
     title: 'Điều chỉnh & Gia hạn',
     desc: 'Gửi và phê duyệt đề nghị điều chỉnh thuyết minh (BM08), xin gia hạn tiến độ hoặc dừng đề tài.',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH', 'GIANG_VIEN', 'CHU_NHIEM'].includes(role)),
   },
   {
     key: 'reports',
@@ -105,7 +104,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Báo cáo & Audit',
     title: 'Thống kê & Nhật ký',
     desc: 'Tổng hợp chỉ tiêu NCKH, kinh phí toàn trường/khoa và truy vết lịch sử thao tác hệ thống.',
-    visible: () => true,
+    visible: (r) => r.some((role) => ['ADMIN', 'QLKH', 'BGH', 'KH_TC', 'BCN_KHOA'].includes(role)),
   },
   {
     key: 'departments',
@@ -113,7 +112,7 @@ const FEATURE_CARDS: FeatureCard[] = [
     stepTag: 'Danh mục',
     title: 'Khoa / Phòng / Trung tâm',
     desc: 'Quản lý danh mục đơn vị chuyên môn và phòng ban chức năng trong Nhà trường.',
-    visible: () => true,
+    visible: (r) => r.includes('ADMIN') || r.includes('QLKH'),
   },
   {
     key: 'users',
@@ -133,7 +132,7 @@ const FEATURE_CARDS: FeatureCard[] = [
   },
 ]
 
-export default function WorkspaceHomePage({ token, fullName, roles, onNavigate, onOpenPublicPortal }: Props) {
+export default function WorkspaceHomePage({ token, fullName, roles, onNavigate }: Props) {
   const [overview, setOverview] = useState<ReportOverview | null>(null)
   const [projects, setProjects] = useState<ResearchProject[]>([])
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
@@ -162,6 +161,8 @@ export default function WorkspaceHomePage({ token, fullName, roles, onNavigate, 
 
   const pendingActions = notifications.filter((n) => n.category !== 'ACTIVITY').slice(0, 5)
   const visibleFeatures = FEATURE_CARDS.filter((c) => c.visible(roles))
+  const primaryRole = roles.find((role) => role !== 'ADMIN') ?? roles[0]
+  const workspaceName = ROLE_LABELS[primaryRole] ?? 'Không gian làm việc'
 
   return (
     <div className="ws-home">
@@ -169,10 +170,10 @@ export default function WorkspaceHomePage({ token, fullName, roles, onNavigate, 
       <section className="ws-hero-card">
         <div className="ws-hero-main">
           <div>
-            <p className="ws-hero-eyebrow">TRANG CHỦ ĐIỀU HÀNH · QUY TRÌNH QT.01-KHCN</p>
+            <p className="ws-hero-eyebrow">KHÔNG GIAN LÀM VIỆC · {workspaceName.toLocaleUpperCase('vi-VN')}</p>
             <h2>Xin chào, {fullName}</h2>
             <p className="ws-hero-sub">
-              Bạn đang đăng nhập với đầy đủ quyền thao tác nghiệp vụ theo vai trò được Nhà trường phân công.
+              Các chức năng bên dưới được sắp xếp theo nhiệm vụ của {workspaceName}.
             </p>
             <div className="ws-role-pills">
               {roles.map((r) => (
@@ -186,9 +187,6 @@ export default function WorkspaceHomePage({ token, fullName, roles, onNavigate, 
           <div className="ws-hero-actions">
             <button type="button" className="ws-btn-white" onClick={() => onNavigate('projects')}>
               Quản lý Đề tài NCKH →
-            </button>
-            <button type="button" className="ws-btn-ghost" onClick={onOpenPublicPortal}>
-              Xem Cổng công khai
             </button>
           </div>
         </div>
@@ -250,13 +248,13 @@ export default function WorkspaceHomePage({ token, fullName, roles, onNavigate, 
         </section>
       )}
 
-      {/* Full-Feature Module Launchpad */}
+      {/* Role-specific module shortcuts */}
       <section className="content-card ws-block">
         <div className="section-heading" style={{ marginBottom: 16 }}>
           <div>
-            <p className="eyebrow">BÀN LÀM VIỆC TẬP TRUNG</p>
-            <h2>Phân hệ chức năng hệ thống</h2>
-            <p className="muted">Truy cập nhanh toàn bộ chức năng nghiệp vụ quản lý nghiên cứu khoa học được cấp quyền.</p>
+            <p className="eyebrow">LỐI TẮT NGHIỆP VỤ</p>
+            <h2>Việc của {workspaceName}</h2>
+            <p className="muted">Chọn một nghiệp vụ để bắt đầu.</p>
           </div>
           <span className="count">{visibleFeatures.length} phân hệ</span>
         </div>

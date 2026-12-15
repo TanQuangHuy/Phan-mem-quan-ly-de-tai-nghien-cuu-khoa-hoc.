@@ -1,5 +1,6 @@
 package vn.edu.ute.datn.modules.adjustment.service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashMap;
@@ -24,6 +25,8 @@ import vn.edu.ute.datn.modules.adjustment.entity.AdjustmentStatus;
 import vn.edu.ute.datn.modules.adjustment.entity.AdjustmentType;
 import vn.edu.ute.datn.modules.adjustment.repository.AdjustmentRequestRepository;
 import vn.edu.ute.datn.modules.audit.service.AuditService;
+import vn.edu.ute.datn.modules.configuration.entity.SystemConfiguration;
+import vn.edu.ute.datn.modules.configuration.repository.SystemConfigurationRepository;
 import vn.edu.ute.datn.modules.project.entity.ProjectStatus;
 import vn.edu.ute.datn.modules.project.entity.ResearchProject;
 import vn.edu.ute.datn.modules.project.repository.ResearchProjectRepository;
@@ -38,17 +41,19 @@ public class AdjustmentService {
     private final AdjustmentRequestRepository requests;
     private final ResearchProjectRepository projects;
     private final UserAccountRepository users;
+    private final SystemConfigurationRepository configurations;
     private final ProjectAccessService access;
     private final JdbcTemplate jdbc;
     private final AuditService audit;
     private final JsonMapper objectMapper;
 
     public AdjustmentService(AdjustmentRequestRepository requests, ResearchProjectRepository projects,
-                             UserAccountRepository users, ProjectAccessService access,
-                             JdbcTemplate jdbc, AuditService audit, JsonMapper objectMapper) {
+                             UserAccountRepository users, SystemConfigurationRepository configurations,
+                             ProjectAccessService access, JdbcTemplate jdbc, AuditService audit, JsonMapper objectMapper) {
         this.requests = requests;
         this.projects = projects;
         this.users = users;
+        this.configurations = configurations;
         this.access = access;
         this.jdbc = jdbc;
         this.audit = audit;
@@ -77,10 +82,22 @@ public class AdjustmentService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Chỉ đề tài đang trong giai đoạn thực hiện (IN_PROGRESS) mới được gửi yêu cầu điều chỉnh / gia hạn / xin dừng");
         }
-        if (request.requestType() == AdjustmentType.GIA_HAN
-                && (request.extensionMonths() == null || request.extensionMonths() <= 0)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Yêu cầu gia hạn bắt buộc nhập số tháng gia hạn lớn hơn 0");
+        if (request.requestType() == AdjustmentType.GIA_HAN) {
+            if (request.extensionMonths() == null || request.extensionMonths() <= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Yêu cầu gia hạn bắt buộc nhập số tháng gia hạn lớn hơn 0");
+            }
+            int maxWindowMonths = configInt("so_thang_toi_da_de_nghi_gia_han", 6);
+            if (project.getStartDate() != null) {
+                LocalDate deadline = project.getStartDate().plusMonths(maxWindowMonths);
+                LocalDate today = LocalDate.now(BUSINESS_ZONE);
+                if (today.isAfter(deadline)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Theo Bước 9 Quy trình QT.01-KHCN, đề nghị gia hạn chỉ được gửi trong vòng "
+                                    + maxWindowMonths + " tháng kể từ thời điểm triển khai ("
+                                    + project.getStartDate() + ", hạn cuối nhận đơn: " + deadline + ")");
+                }
+            }
         }
         Integer extMonths = request.requestType() == AdjustmentType.GIA_HAN ? request.extensionMonths() : null;
         AdjustmentRequest entity = new AdjustmentRequest();
@@ -219,6 +236,15 @@ public class AdjustmentService {
 
     private AdjustmentRequest find(Long id) {
         return requests.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu điều chỉnh"));
+    }
+
+    private int configInt(String key, int fallback) {
+        return configurations.findById(key)
+                .map(SystemConfiguration::getValue)
+                .map(v -> {
+                    try { return Integer.parseInt(v.trim()); } catch (NumberFormatException ex) { return fallback; }
+                })
+                .orElse(fallback);
     }
 
     private List<AdjustmentResponse> toResponses(List<AdjustmentRequest> list) {

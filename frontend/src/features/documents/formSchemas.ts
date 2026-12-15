@@ -1,3 +1,4 @@
+import { extractBm24BudgetItems } from '../research-projects/bm24Budget'
 import type { ResearchProject } from '../research-projects/types'
 
 export type FormFieldType = 'text' | 'textarea' | 'number' | 'date' | 'select'
@@ -170,7 +171,6 @@ export const OFFICIAL_FORM_SCHEMAS: Record<string, OfficialFormSchema> = {
       { key: 'noi_dung_va_tien_do', label: 'Mục 15. Nội dung nghiên cứu và tiến độ thực hiện theo từng giai đoạn', type: 'textarea', wide: true, required: true },
       { key: 'san_pham_va_chi_tieu', label: 'Mục 16. Sản phẩm khoa học, đào tạo, ứng dụng và chỉ tiêu chất lượng cần đạt', type: 'textarea', wide: true, required: true },
       { key: 'phuong_thuc_chuyen_giao', label: 'Mục 17–18. Hiệu quả, phương thức chuyển giao kết quả và địa chỉ ứng dụng', type: 'textarea', wide: true, required: true },
-      { key: 'du_toan_10_khoan_chi', label: 'Mục 19. Thuyết minh dự toán kinh phí chi tiết (10 khoản mục: công lao động, nguyên vật liệu, thiết bị, hội thảo, công bố...)', type: 'textarea', wide: true, required: true },
     ],
   },
   BM25: {
@@ -289,7 +289,7 @@ export function buildInitialFormValues(code: string, project?: ResearchProject):
         noi_dung_va_tien_do: project?.mainContent || 'Giai đoạn 1 (Tháng 1–4): Khảo sát & thiết kế; Giai đoạn 2 (Tháng 5–9): Xây dựng & tích hợp; Giai đoạn 3 (Tháng 10–12): Thử nghiệm & nghiệm thu.',
         san_pham_va_chi_tieu: project?.expectedResults || '01 hệ thống phần mềm hoàn chỉnh, 01 bài báo khoa học ISSN, 01 báo cáo tổng kết đề tài.',
         phuong_thuc_chuyen_giao: 'Chuyển giao trọn gói sản phẩm, hồ sơ thiết kế và tập huấn sử dụng trực tiếp tại đơn vị thụ hưởng thuộc Trường ĐHSPKT.',
-        du_toan_10_khoan_chi: '1. Công lao động trực tiếp; 2. Nguyên vật liệu, năng lượng; 3. Thiết bị, máy móc; 4. Hội thảo khoa học; 5. Phí công bố bài báo; 6. Văn phòng phẩm, in ấn hồ sơ nghiệm thu.',
+        du_toan_kinh_phi_10_khoan: extractBm24BudgetItems(project?.proposalDetails, project?.proposedBudget ?? 30000000),
       }
     case 'BM25':
       return {

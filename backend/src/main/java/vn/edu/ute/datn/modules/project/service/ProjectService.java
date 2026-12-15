@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -170,6 +171,8 @@ public class ProjectService {
                     "Chỉ được nộp thuyết minh BM24 khi đề tài đã được duyệt danh mục hoặc sau tuyển chọn");
         }
         String stage = current == ProjectStatus.SELECTION_APPROVED ? "HOAN_CHINH" : "DU_TUYEN";
+        BigDecimal targetBudget = request.proposedBudget() != null ? request.proposedBudget() : project.getProposedBudget();
+        validateBm24TenBudgetItems(request.proposalDetails(), targetBudget);
         project.updateDescription(request.researchType(), request.durationMonths(), request.proposedBudget(),
                 clean(request.urgency()), clean(request.objectives()), clean(request.mainContent()),
                 clean(request.expectedResults()), clean(request.expectedImpact()), request.proposalDetails());
@@ -336,6 +339,34 @@ public class ProjectService {
     }
 
     private String clean(String value) { return value == null || value.isBlank() ? null : value.trim(); }
+
+    /**
+     * BM.24 Mục 19 (Trang 47–48): Nếu có bảng dự toán chi tiết 10 khoản mục thì không khoản nào âm
+     * và tổng cộng 10 khoản mục phải khớp với tổng kinh phí dự toán đề tài.
+     */
+    private void validateBm24TenBudgetItems(JsonNode proposalDetails, BigDecimal expectedTotal) {
+        if (proposalDetails == null || !proposalDetails.isObject()) return;
+        JsonNode items = proposalDetails.get("du_toan_kinh_phi_10_khoan");
+        if (items == null || !items.isArray() || items.isEmpty()) return;
+        BigDecimal sum = BigDecimal.ZERO;
+        for (JsonNode item : items) {
+            if (item == null || !item.isObject()) continue;
+            JsonNode valNode = item.get("kinh_phi_vnd");
+            if (valNode != null && valNode.isNumber()) {
+                BigDecimal amount = valNode.decimalValue();
+                if (amount.compareTo(BigDecimal.ZERO) < 0) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Khoản mục kinh phí trong thuyết minh BM.24 không được nhỏ hơn 0");
+                }
+                sum = sum.add(amount);
+            }
+        }
+        if (expectedTotal != null && sum.compareTo(expectedTotal) != 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Tổng cộng bảng dự toán 10 khoản mục BM.24 (" + sum.toPlainString()
+                            + " VNĐ) phải khớp với tổng kinh phí đề xuất (" + expectedTotal.toPlainString() + " VNĐ)");
+        }
+    }
 
     private void saveDraftForm(Long projectId, String formCode, Long actorId, String content) {
         List<Long> drafts = jdbc.query(

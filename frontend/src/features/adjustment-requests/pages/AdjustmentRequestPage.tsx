@@ -4,11 +4,13 @@ import { getProjects } from '../../research-projects/api'
 import type { ResearchProject } from '../../research-projects/types'
 import { createAdjustment, getAdjustments, reviewAdjustment } from '../api'
 import type { AdjustmentCreatePayload, AdjustmentRequestItem, AdjustmentType } from '../types'
-import { ADJUSTMENT_TYPE_LABELS } from '../../../utils/labels'
+import { ADJUSTMENT_TYPE_LABELS, WORKFLOW_STATUS_LABELS } from '../../../utils/labels'
+import { useActionDialog } from '../../../components/ActionDialog'
 
 type Props = { token: string; roles: string[]; userId: number }
 
 export default function AdjustmentRequestPage({ token, roles, userId }: Props) {
+  const actionDialog = useActionDialog()
   const [items, setItems] = useState<AdjustmentRequestItem[]>([])
   const [projects, setProjects] = useState<ResearchProject[]>([])
   const [loading, setLoading] = useState(true)
@@ -87,10 +89,12 @@ export default function AdjustmentRequestPage({ token, roles, userId }: Props) {
   }
 
   async function handleReview(item: AdjustmentRequestItem, status: 'APPROVED' | 'REJECTED') {
-    const feedback = window.prompt(
-      status === 'APPROVED' ? 'Ý kiến phê duyệt của BGH / Trường:' : 'Lý do không chấp thuận đề nghị:',
-      status === 'APPROVED' ? 'Đồng ý theo đề nghị của chủ nhiệm đề tài và ý kiến tham mưu P.QLKH&HTQT' : '',
-    )
+    const feedback = await actionDialog.prompt({
+      title: status === 'APPROVED' ? 'Phê duyệt đề nghị điều chỉnh' : 'Từ chối đề nghị điều chỉnh',
+      message: status === 'APPROVED' ? 'Nhập ý kiến phê duyệt của Nhà trường.' : 'Nêu lý do không chấp thuận đề nghị của chủ nhiệm.',
+      initialValue: status === 'APPROVED' ? 'Đồng ý theo đề nghị của chủ nhiệm đề tài và ý kiến tham mưu P.QLKH&HTQT' : '',
+      confirmLabel: status === 'APPROVED' ? 'Phê duyệt' : 'Từ chối',
+    })
     if (!feedback?.trim()) return
     setError('')
     try {
@@ -147,19 +151,44 @@ export default function AdjustmentRequestPage({ token, roles, userId }: Props) {
                 ))}
               </select>
             </label>
-            {form.requestType === 'GIA_HAN' && (
-              <label>
-                Số tháng xin gia hạn
-                <input
-                  type="number"
-                  min="1"
-                  max="12"
-                  value={form.extensionMonths ?? 3}
-                  onChange={(e) => setForm({ ...form, extensionMonths: Number(e.target.value) })}
-                  required
-                />
-              </label>
-            )}
+            {form.requestType === 'GIA_HAN' && (() => {
+              const targetProj = myActiveProjects.find((p) => p.id === form.projectId)
+              let deadlineStr = ''
+              let isOverdue = false
+              if (targetProj?.startDate) {
+                const d = new Date(`${targetProj.startDate}T00:00:00`)
+                d.setMonth(d.getMonth() + 6)
+                deadlineStr = d.toISOString().slice(0, 10)
+                isOverdue = new Date().toISOString().slice(0, 10) > deadlineStr
+              }
+              return (
+                <>
+                  <label>
+                    Số tháng xin gia hạn
+                    <input
+                      type="number"
+                      min="1"
+                      max="12"
+                      value={form.extensionMonths ?? 3}
+                      onChange={(e) => setForm({ ...form, extensionMonths: Number(e.target.value) })}
+                      required
+                    />
+                  </label>
+                  <div className="wide-field">
+                    <p className={`notice ${isOverdue ? 'error' : ''}`} style={{ margin: 0 }}>
+                      <b>Quy định Bước 9 QT.01-KHCN (Trang 10):</b> Đề nghị gia hạn thực hiện đề tài phải được gửi về P.QLKH&amp;HTQT{' '}
+                      <b>trong vòng 06 tháng</b> kể từ thời điểm bắt đầu triển khai.
+                      {targetProj?.startDate && (
+                        <span>
+                          {' '}Ngày triển khai: <b>{targetProj.startDate}</b> &rarr; Hạn cuối nhận đơn gia hạn:{' '}
+                          <b>{deadlineStr}</b> {isOverdue ? '(Đã quá thời hạn 6 tháng!)' : '(Còn trong thời hạn hợp lệ)'}.
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </>
+              )
+            })()}
             {form.requestType === 'DIEU_CHINH' && (
               <>
                 <label className="wide-field">
@@ -221,7 +250,7 @@ export default function AdjustmentRequestPage({ token, roles, userId }: Props) {
                   </td>
                   <td>
                     <span className={`type-chip ${item.status === 'APPROVED' ? 'open-chip' : item.status === 'REJECTED' ? 'danger-chip' : 'warn-chip'}`}>
-                      {item.status}
+                      {WORKFLOW_STATUS_LABELS[item.status] ?? item.status}
                     </span>
                     {item.feedback && <small className="table-subline">{item.reviewerName}: {item.feedback}</small>}
                   </td>
@@ -243,6 +272,7 @@ export default function AdjustmentRequestPage({ token, roles, userId }: Props) {
           </table>
         </div>
       )}
+      {actionDialog.dialog}
     </section>
   )
 }

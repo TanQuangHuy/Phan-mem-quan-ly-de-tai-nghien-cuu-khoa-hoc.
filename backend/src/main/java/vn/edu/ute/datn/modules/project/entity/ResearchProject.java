@@ -7,6 +7,7 @@ import tools.jackson.databind.JsonNode;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -38,7 +39,8 @@ public class ResearchProject {
     private String departmentCode;
     @Column(name = "id_chu_nhiem", nullable = false)
     private Long principalInvestigatorId;
-    @Enumerated(EnumType.STRING) @Column(name = "trang_thai", nullable = false, length = 30)
+    @Convert(converter = ProjectStatusConverter.class)
+    @Column(name = "trang_thai", nullable = false, length = 50)
     private ProjectStatus status;
     @Column(name = "tinh_cap_thiet", columnDefinition = "text")
     private String urgency;

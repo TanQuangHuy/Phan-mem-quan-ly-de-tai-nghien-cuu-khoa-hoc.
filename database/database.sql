@@ -4,8 +4,8 @@
 -- Nguyen tac: giu ten bang/cot goc; chi bo phan thua, sua loi that su; phan phuc tap xu ly o service.
 -- Import vao CSDL moi/trong. Bang tao dung thu tu FK nen KHONG can tat FOREIGN_KEY_CHECKS.
 -- ============================================================================
-CREATE DATABASE IF NOT EXISTS `datn` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE `datn`;
+CREATE DATABASE IF NOT EXISTS `datn1` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE `datn1`;
 SET NAMES utf8mb4;
 
 -- ---------- 1. Nguoi dung & phan quyen ----------
